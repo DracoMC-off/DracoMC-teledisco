@@ -126,12 +126,12 @@ if (-not $rel) { "ARRÊT : impossible de créer ou modifier la Release $tag."; e
 
 # retire les anciens fichiers de même nom, puis envoie les nouveaux
 foreach ($asset in @($rel.assets)) {
-    if ($asset.name -eq "DracoMC-TeleDisco-Instalador.exe" -or $asset.name -eq "DracoMC-TeleDisco-Portatil.exe") {
+    if ($asset.name -eq "DracoMC-TeleDisco-Installer.exe" -or $asset.name -eq "DracoMC-TeleDisco-Portable.exe") {
         Invoke-GitHub "DELETE" "$repoApi/releases/assets/$($asset.id)" | Out-Null
     }
 }
 $upBase = "https://uploads.github.com/repos/$login/$Repo/releases/$($rel.id)/assets"
-foreach ($f in @(@{ Chemin = $a1; Nom = "DracoMC-TeleDisco-Instalador.exe" }, @{ Chemin = $a2; Nom = "DracoMC-TeleDisco-Portatil.exe" })) {
+foreach ($f in @(@{ Chemin = $a1; Nom = "DracoMC-TeleDisco-Installer.exe" }, @{ Chemin = $a2; Nom = "DracoMC-TeleDisco-Portable.exe" })) {
     "Envoi de $($f.Nom) ($([math]::Round((Get-Item $f.Chemin).Length / 1MB)) Mo)..."
     $up = Invoke-RestMethod -Method Post -Uri "$upBase?name=$($f.Nom)" -Headers $ghHeaders -ContentType "application/octet-stream" -InFile $f.Chemin -UseBasicParsing -TimeoutSec 1800
     "  OK : $($up.name) ($([math]::Round($up.size / 1MB)) Mo)"
@@ -140,5 +140,5 @@ Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 
 "PRÊT : https://github.com/$login/$Repo"
 "VERSION : https://github.com/$login/$Repo/releases/tag/$tag"
-"LIEN1 : https://github.com/$login/$Repo/releases/latest/download/DracoMC-TeleDisco-Instalador.exe"
-"LIEN2 : https://github.com/$login/$Repo/releases/latest/download/DracoMC-TeleDisco-Portatil.exe"
+"LIEN1 : https://github.com/$login/$Repo/releases/latest/download/DracoMC-TeleDisco-Installer.exe"
+"LIEN2 : https://github.com/$login/$Repo/releases/latest/download/DracoMC-TeleDisco-Portable.exe"
