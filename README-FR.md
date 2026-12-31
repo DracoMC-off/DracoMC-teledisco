@@ -172,8 +172,8 @@ DracoMC TeleDisco possède **sa propre clé officielle**, enregistrée sur my.te
 Vous avez besoin de **Node.js 20+** et de Windows.
 
 ```powershell
-git clone https://github.com/DracoMCTech-code/dracommc-teledisco.git
-cd dracommc-teledisco
+git clone https://github.com/DracoMC-off/DracoMC-teledisco.git
+cd DracoMC-teledisco
 npm install
 ```
 

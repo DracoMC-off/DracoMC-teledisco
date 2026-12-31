@@ -3,9 +3,12 @@
 #   https://github.com/<compte>/dracomc-teledisco/releases/latest/download/DracoMC-TeleDisco-Instalador.exe
 # pointe toujours vers la version la plus récente.
 # Utilisation : lancez build.bat avant et après : .\publier-github.ps1
+# Ce script n’a pas besoin du programme « gh » : il utilise git et l’API GitHub avec le jeton déjà
+# enregistré dans Git (Git Credential Manager / GitHub Desktop).
 param([string]$Repo = "dracomc-teledisco")
-$ErrorActionPreference = "Continue"   # gh écrit des avertissements sur stderr ; PowerShell 5.1 les traiterait comme des erreurs
+$ErrorActionPreference = "Continue"
 Set-Location $PSScriptRoot
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
 
 $Versao = (Get-Content package.json -Raw -Encoding UTF8 | ConvertFrom-Json).version
 $inst = "dist\DracoMC-TeleDisco-$Versao-installer.exe"
@@ -16,9 +19,36 @@ if (-not (Test-Path $inst) -or -not (Test-Path $port)) { "Il manque les .exe de 
 $proibidos = git ls-files 2>$null | Select-String -Pattern 'chave-api\.dat$|TeleDisco-dados|config\.json$|registro\.log$'
 if ($proibidos) { "ARRÊT : fichier sensible dans git : $proibidos"; exit 1 }
 
-gh auth status | Out-Null
-$login = gh api user --jq .login
-$id = gh api user --jq .id
+# --- jeton GitHub : variable d’environnement ou identifiants déjà enregistrés dans Git ---
+$tok = $env:GITHUB_TOKEN
+if (-not $tok) {
+    $out = "protocol=https`nhost=github.com`n`n" | git credential fill 2>$null
+    $tok = ($out | Where-Object { $_ -match '^password=' } | Select-Object -First 1) -replace '^password=', ''
+}
+if (-not $tok) { "ARRÊT : aucun identifiant GitHub trouvé. Connectez-vous à GitHub dans Git ou GitHub Desktop, puis relancez."; exit 1 }
+
+$ghHeaders = @{ Authorization = "Bearer $tok"; "User-Agent" = "DracoMC-TeleDisco"; Accept = "application/vnd.github+json" }
+
+function Invoke-GitHub([string]$Method, [string]$Url, $Body = $null) {
+    $params = @{ Method = $Method; Uri = $Url; Headers = $ghHeaders; UseBasicParsing = $true }
+    if ($null -ne $Body) {
+        $params.ContentType = "application/json; charset=utf-8"
+        $params.Body = [Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 6 -Compress))
+    }
+    try { return Invoke-RestMethod @params }
+    catch {
+        $resp = $_.Exception.Response
+        if ($resp -and [int]$resp.StatusCode -eq 404) { return $null }
+        $msg = $_.Exception.Message
+        try { $sr = New-Object IO.StreamReader($resp.GetResponseStream()); $detail = $sr.ReadToEnd(); if ($detail) { $msg = "$msg`n$detail" } } catch {}
+        throw "Erreur GitHub ($Method $Url) : $msg"
+    }
+}
+
+$me = Invoke-GitHub "GET" "https://api.github.com/user"
+if (-not $me) { "ARRÊT : le jeton GitHub enregistré n’est pas valide."; exit 1 }
+$login = $me.login
+$id = $me.id
 "Compte : $login  |  version $Versao"
 
 if (-not (Test-Path ".git")) { git init -b main | Out-Null }
@@ -31,15 +61,21 @@ git diff --cached --quiet
 if ($LASTEXITCODE -ne 0) { git commit -q -m "DracoMC TeleDisco $Versao" -m "Envoi direct sans cache sur le disque C:, nettoyage de l’ancien cache, chiffrement facultatif des fichiers, planification de synchronisation, taille et dossier du cache configurables, connexion enregistrée plus robuste et avertissement de version bêta." }
 
 $desc = "Transformez Telegram en disque dur illimité sous Windows : unité dans l’Explorateur, connexion par code QR, dossiers devenus canaux privés, synchronisation et plusieurs PC. Gratuit et en français. Créé par DracoMC Tech."
-$existe = gh repo view "$login/$Repo" --json name 2>$null
+$repoApi = "https://api.github.com/repos/$login/$Repo"
+$existe = Invoke-GitHub "GET" $repoApi
 if (-not $existe) {
-    gh repo create "$login/$Repo" --public --source . --remote origin --description $desc
-} elseif (-not (git remote 2>$null | Select-String origin)) {
+    Invoke-GitHub "POST" "https://api.github.com/user/repos" @{ name = $Repo; description = $desc; private = $false; has_issues = $true; has_wiki = $false } | Out-Null
+    "Dépôt créé : $login/$Repo"
+} else {
+    Invoke-GitHub "PATCH" $repoApi @{ description = $desc; private = $false } | Out-Null
+}
+if (-not (git remote 2>$null | Select-String '^origin$')) {
     git remote add origin "https://github.com/$login/$Repo.git"
 }
 git push -u origin main
+if ($LASTEXITCODE -ne 0) { "ARRÊT : échec de git push."; exit 1 }
 
-gh repo edit "$login/$Repo" --add-topic telegram --add-topic windows --add-topic cloud-storage --add-topic virtual-drive --add-topic electron --add-topic rclone --add-topic winfsp --add-topic backup --add-topic fr-fr
+Invoke-GitHub "PUT" "$repoApi/topics" @{ names = @("telegram","windows","cloud-storage","virtual-drive","electron","rclone","winfsp","backup","fr-fr") } | Out-Null
 
 # copies avec nom fixe pour la Release
 $tmp = Join-Path $env:TEMP "teledisco-release"
@@ -75,13 +111,34 @@ Windows 10 et 11 (64 bits). Connexion par **code QR** ou téléphone, avec conne
 
 Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur **Informations complémentaires › Exécuter quand même** (le programme n’a pas de signature numérique payante).
 "@
+
 $tag = "v$Versao"
-gh release view $tag --repo "$login/$Repo" 2>$null | Out-Null
-if ($LASTEXITCODE -eq 0) { gh release upload $tag $a1 $a2 --repo "$login/$Repo" --clobber; $nf = Join-Path $tmp "notas.md"; [IO.File]::WriteAllText($nf, $notas, (New-Object Text.UTF8Encoding $false)); gh release edit $tag --repo "$login/$Repo" --notes-file $nf }
-else { $nf = Join-Path $tmp "notas.md"; [IO.File]::WriteAllText($nf, $notas, (New-Object Text.UTF8Encoding $false)); gh release create $tag $a1 $a2 --repo "$login/$Repo" --title "DracoMC TeleDisco $Versao (bêta)" --notes-file $nf --latest }
+$titre = "DracoMC TeleDisco $Versao (bêta)"
+$rel = Invoke-GitHub "GET" "$repoApi/releases/tags/$tag"
+if ($rel) {
+    $rel = Invoke-GitHub "PATCH" "$repoApi/releases/$($rel.id)" @{ name = $titre; body = $notas; draft = $false; prerelease = $false; make_latest = "true" }
+    "Release $tag mise à jour."
+} else {
+    $rel = Invoke-GitHub "POST" "$repoApi/releases" @{ tag_name = $tag; target_commitish = "main"; name = $titre; body = $notas; draft = $false; prerelease = $false; make_latest = "true" }
+    "Release $tag créée."
+}
+if (-not $rel) { "ARRÊT : impossible de créer ou modifier la Release $tag."; exit 1 }
+
+# retire les anciens fichiers de même nom, puis envoie les nouveaux
+foreach ($asset in @($rel.assets)) {
+    if ($asset.name -eq "DracoMC-TeleDisco-Instalador.exe" -or $asset.name -eq "DracoMC-TeleDisco-Portatil.exe") {
+        Invoke-GitHub "DELETE" "$repoApi/releases/assets/$($asset.id)" | Out-Null
+    }
+}
+$upBase = "https://uploads.github.com/repos/$login/$Repo/releases/$($rel.id)/assets"
+foreach ($f in @(@{ Chemin = $a1; Nom = "DracoMC-TeleDisco-Instalador.exe" }, @{ Chemin = $a2; Nom = "DracoMC-TeleDisco-Portatil.exe" })) {
+    "Envoi de $($f.Nom) ($([math]::Round((Get-Item $f.Chemin).Length / 1MB)) Mo)..."
+    $up = Invoke-RestMethod -Method Post -Uri "$upBase?name=$($f.Nom)" -Headers $ghHeaders -ContentType "application/octet-stream" -InFile $f.Chemin -UseBasicParsing -TimeoutSec 1800
+    "  OK : $($up.name) ($([math]::Round($up.size / 1MB)) Mo)"
+}
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 
 "PRÊT : https://github.com/$login/$Repo"
 "VERSION : https://github.com/$login/$Repo/releases/tag/$tag"
-"LIEN1 : https://github.com/$login/$Repo/releases/latest/download/DracoMC-TeleDisco-Installer.exe"
-"LIEN2 : https://github.com/$login/$Repo/releases/latest/download/DracoMC-TeleDisco-Portable.exe"
+"LIEN1 : https://github.com/$login/$Repo/releases/latest/download/DracoMC-TeleDisco-Instalador.exe"
+"LIEN2 : https://github.com/$login/$Repo/releases/latest/download/DracoMC-TeleDisco-Portatil.exe"
