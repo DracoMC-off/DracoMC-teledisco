@@ -18,8 +18,8 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest/download/DracoMC-TeleDisco-Instalador.exe"><b>⬇ Télécharger l’installeur</b></a> &nbsp;·&nbsp;
-  <a href="../../releases/latest/download/DracoMC-TeleDisco-Portatil.exe"><b>⬇ Télécharger la version portable</b></a> &nbsp;·&nbsp;
+  <a href="../../releases/latest/download/DracoMC-TeleDisco-Installer.exe"><b>⬇ Télécharger l’installeur</b></a> &nbsp;·&nbsp;
+  <a href="../../releases/latest/download/DracoMC-TeleDisco-Portable.exe"><b>⬇ Télécharger la version portable</b></a> &nbsp;·&nbsp;
   <a href="https://www.youtube.com/@dracommctech">▶ Chaîne DracoMC Tech</a>
 </p>
 
@@ -62,8 +62,8 @@ Telegram ne limite pas l’espace total que vous stockez, seulement la taille de
 
 | Fichier | Pour qui |
 |---|---|
-| [**DracoMC-TeleDisco-Instalador.exe**](../../releases/latest/download/DracoMC-TeleDisco-Instalador.exe) | Installe avec un raccourci, démarre avec Windows et installe déjà WinFsp |
-| [**DracoMC-TeleDisco-Portatil.exe**](../../releases/latest/download/DracoMC-TeleDisco-Portatil.exe) | Fonctionne sans installation ; stocke les données dans le dossier `TeleDisco-dados` à côté du .exe |
+| [**DracoMC-TeleDisco-Installer.exe**](../../releases/latest/download/DracoMC-TeleDisco-Installer.exe) | Installe avec un raccourci, démarre avec Windows et installe déjà WinFsp |
+| [**DracoMC-TeleDisco-Portable.exe**](../../releases/latest/download/DracoMC-TeleDisco-Portable.exe) | Fonctionne sans installation ; stocke les données dans le dossier `TeleDisco-dados` à côté du .exe |
 
 1. Téléchargez l’un des fichiers ci-dessus (ou consultez toutes les versions dans [Releases](../../releases)).
 2. Si « Windows a protégé votre ordinateur » apparaît, cliquez sur **Informations complémentaires › Exécuter quand même** (le programme n’a pas de signature numérique payante).

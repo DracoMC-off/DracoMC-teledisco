@@ -1,6 +1,6 @@
 ﻿# Publie DracoMC TeleDisco sur GitHub : code + README et, sur la page Releases, l’installeur et la version
-# portable avec des NOMS FIXES (DracoMC-TeleDisco-Instalador.exe / DracoMC-TeleDisco-Portatil.exe). Ainsi, le lien
-#   https://github.com/<compte>/dracomc-teledisco/releases/latest/download/DracoMC-TeleDisco-Instalador.exe
+# portable avec des NOMS FIXES (DracoMC-TeleDisco-Installer.exe / DracoMC-TeleDisco-Portable.exe). Ainsi, le lien
+#   https://github.com/<compte>/dracomc-teledisco/releases/latest/download/DracoMC-TeleDisco-Installer.exe
 # pointe toujours vers la version la plus récente.
 # Utilisation : lancez build.bat avant et après : .\publier-github.ps1
 # Ce script n’a pas besoin du programme « gh » : il utilise git et l’API GitHub avec le jeton déjà
@@ -133,8 +133,13 @@ foreach ($asset in @($rel.assets)) {
 $upBase = "https://uploads.github.com/repos/$login/$Repo/releases/$($rel.id)/assets"
 foreach ($f in @(@{ Chemin = $a1; Nom = "DracoMC-TeleDisco-Installer.exe" }, @{ Chemin = $a2; Nom = "DracoMC-TeleDisco-Portable.exe" })) {
     "Envoi de $($f.Nom) ($([math]::Round((Get-Item $f.Chemin).Length / 1MB)) Mo)..."
-    $up = Invoke-RestMethod -Method Post -Uri "$upBase?name=$($f.Nom)" -Headers $ghHeaders -ContentType "application/octet-stream" -InFile $f.Chemin -UseBasicParsing -TimeoutSec 1800
-    "  OK : $($up.name) ($([math]::Round($up.size / 1MB)) Mo)"
+    try {
+        $up = Invoke-RestMethod -Method Post -Uri "${upBase}?name=$($f.Nom)" -Headers $ghHeaders -ContentType "application/octet-stream" -InFile $f.Chemin -UseBasicParsing -TimeoutSec 1800
+        "  OK : $($up.name) ($([math]::Round($up.size / 1MB)) Mo)"
+    } catch {
+        "ARRÊT : échec de l’envoi de $($f.Nom) : $($_.Exception.Message)"
+        exit 1
+    }
 }
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 
