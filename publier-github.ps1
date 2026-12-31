@@ -93,8 +93,8 @@ $notas = @"
 Transformez Telegram en **disque dur illimité** sous Windows : une lettre d’unité dans l’Explorateur de fichiers, avec tout stocké dans un canal privé de votre propre compte.
 
 **Téléchargements :**
-- **DracoMC-TeleDisco-Instalador.exe :** installe avec un raccourci, démarre avec Windows et installe aussi WinFsp.
-- **DracoMC-TeleDisco-Portatil.exe :** fonctionne sans installation ; stocke les données dans le dossier TeleDisco-dados à côté du .exe.
+- **DracoMC-TeleDisco-Installer.exe :** installe avec un raccourci, démarre avec Windows et installe aussi WinFsp.
+- **DracoMC-TeleDisco-.exe :** fonctionne sans installation ; stocke les données dans le dossier TeleDisco-dados à côté du .exe.
 
 Windows 10 et 11 (64 bits). Connexion par **code QR** ou téléphone, avec connexion enregistrée.
 
@@ -133,8 +133,13 @@ foreach ($asset in @($rel.assets)) {
 $upBase = "https://uploads.github.com/repos/$login/$Repo/releases/$($rel.id)/assets"
 foreach ($f in @(@{ Chemin = $a1; Nom = "DracoMC-TeleDisco-Instalador.exe" }, @{ Chemin = $a2; Nom = "DracoMC-TeleDisco-Portatil.exe" })) {
     "Envoi de $($f.Nom) ($([math]::Round((Get-Item $f.Chemin).Length / 1MB)) Mo)..."
-    $up = Invoke-RestMethod -Method Post -Uri "$upBase?name=$($f.Nom)" -Headers $ghHeaders -ContentType "application/octet-stream" -InFile $f.Chemin -UseBasicParsing -TimeoutSec 1800
-    "  OK : $($up.name) ($([math]::Round($up.size / 1MB)) Mo)"
+    try {
+        $up = Invoke-RestMethod -Method Post -Uri "${upBase}?name=$($f.Nom)" -Headers $ghHeaders -ContentType "application/octet-stream" -InFile $f.Chemin -UseBasicParsing -TimeoutSec 1800
+        "  OK : $($up.name) ($([math]::Round($up.size / 1MB)) Mo)"
+    } catch {
+        "ARRÊT : échec de l’envoi de $($f.Nom) : $($_.Exception.Message)"
+        exit 1
+    }
 }
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 
