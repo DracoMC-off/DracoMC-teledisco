@@ -1,0 +1,47 @@
+# DracoMC TeleDisco — notes de développement (v0.10.0 bêta)
+
+Vue d’ensemble, téléchargement, captures d’écran et compilation : voir [README-FR.md](README-FR.md).
+
+## Règles importantes de code
+
+- N’utilisez jamais `fs.*Sync` sur les lettres d’unité dans le processus principal : celui-ci sert lui-même les fichiers de l’unité et un appel synchrone bloque tout (interblocage). Utilisez `fs.promises`.
+- La clé de l’application (`src/chave-api.dat`) appartient à chaque build et **ne va pas dans le dépôt**. Génération avec
+  `node build/definir-chave.js <api_id> <api_hash>`. N’utilisez jamais les clés des applications officielles Telegram.
+- Aucune donnée personnelle dans l’application publiée : les exemples de téléphone utilisent toujours `+55 00 00000-0000`.
+- `vendor/rclone.exe` et `vendor/winfsp.msi` sont intégrés dans le .exe, mais ne restent pas dans git.
+- Données de l’application : installé → `%APPDATA%\dracommc-teledisco\dados` ; portable → `TeleDisco-dados` à côté du .exe
+  (`registro.log` aide au diagnostic).
+
+## Commandes
+
+- `run.bat` — mode développement
+- `npm test` — tests (sync, dossiers, connexion/cache, icônes et unité réelle avec stockage fictif ; le dernier nécessite WinFsp)
+- `build.bat` — génère `dist\DracoMC-TeleDisco-<version>-instalador.exe` et `-portatil.exe`
+- `publier-github.ps1` — envoie le code + la Release avec les deux .exe (noms fixes pour le lien « latest »)
+
+## Historique
+
+- **0.10.0 bêta** (06/12/2026) — **envoi direct** : rclone avec `--vfs-cache-mode=off` (testé : Explorateur, copy, robocopy, Copy-Item et CopyFileEx fonctionnent ; « minimal » écrit tout sur le disque car Windows ouvre en lecture+écriture) et le serveur envoie le PUT en flux dans Telegram (`novoEnvio` dans `telegram.js` : SaveFilePart/SaveBigFilePart de 512 Ko, 6 en parallèle, sans fichier temporaire ; sans Content-Length, utilise `-1` jusqu’au dernier bloc). Option « Avec cache sur disque » (ancien mode, full) avec taille et **dossier du cache** configurables ; cache de chargement avec taille configurable (0 à 10 Go). **Chiffrement facultatif** (`src/cifra.js`) : AES-256-CTR par fichier, clé maîtresse enveloppée par le mot de passe (scrypt + GCM) dans `meta.cifra` de l’index, clé gardée sur le PC via DPAPI (`chaveCifra`) ; nom aléatoire `.tdc` dans Telegram et légende `🔒`. **Planification de synchronisation** : intervalle (5 min à 24 h) ou heure fixe quotidienne. Connexion enregistrée plus robuste : secret qui échoue au déchiffrement conservé dans le fichier, `config.json.bak`, et chiffrement local AES-GCM si DPAPI manque. Avertissement de version de test dans l’application, README et release. Nouveau test `test-envio-cifra.js`.
+- **0.9.3** (04/12/2026) — liste « Dossiers = canaux privés » avec nom et statut alignés (CSS `.conv` dans `div`). Publication GitHub : README avec captures, LICENCA.txt, licence rclone dans `vendor/`.
+- **0.2.4** (27/11/2026) — lit la clé dans la nouvelle mise en page my.telegram.org ; si l’application existe déjà, elle ne tente pas de la recréer (1 seulement par compte) ; la fenêtre lit le texte de la page et se ferme seule ; sauvegarde `dadosmytg-pagina.txt` si elle ne trouve pas la clé (diagnostic).
+- **0.3.0** (28/11/2026) — clé de l’application intégrée dans src/chave-api.dat (ne va pas dans le dépôt) : l’application ouvre directement la connexion par code QR/téléphone, sans écran d’activation ; le lecteur de page /apps lit aussi data-value.
+- **0.4.0** (28/11/2026) — **Synchroniser** : importe les fichiers des Messages enregistrés, groupes et canaux choisis vers `\Telegram\<conversation>\<Photos|Vidéos|Musiques|Documents|Programmes|Archives|Autres>` sans rien renvoyer (la partie garde `chat` + `msgId` ; supprimer dans l’unité ne supprime jamais le message original). Incrémental par `lastId` par conversation, automatique toutes les 15 min. **Plusieurs ordinateurs** : l’index du canal est fusionné (3 voies, base dans `dados\indice-base.json`) toutes les minutes et avant chaque sauvegarde ; le choix des conversations suit dans l’index (`meta.sync`). Tests : `test/test-sync.js`.
+- **0.5.0** (28/11/2026) — version pour publication : connexion uniquement par code QR ou téléphone (sans écran d’activation ; my-telegram.js et fenêtre de page officielle supprimés). Exemples de téléphone génériques (+55 00 00000-0000), aperçu du numéro lors de la connexion par téléphone, aucune donnée personnelle dans l’application. Chaque personne utilise son propre compte : canal, index et session restent uniquement sur son ordinateur/compte.
+- **0.6.0** (28/11/2026) — WinFsp 2.2 intégré (`vendor/winfsp.msi`, signé par Navimatics ; licence dans `vendor/LICENSE-winfsp.txt`). L’installeur installe WinFsp s’il manque (`build/installer.nsh`) ; l’application (portable incluse) installe automatiquement au premier montage et possède le bouton « Installer WinFsp », remontant en mode complet.
+- **0.7.0** (28/11/2026) — **Dossiers = canaux privés** (`src/pastas.js`, `meta.pastas` dans l’index) : chaque dossier de la racine (hors \Telegram) reçoit un canal privé et ses fichiers y vont (sous-dossiers inclus ; partie avec `chat` + `dono: true`). Vos canaux privés (diffusion, créateur, sans @) deviennent des dossiers, y compris ceux créés sur téléphone ; les envois dans le canal apparaissent dans le dossier (légende « 📁 /chemin » = envoyé par l’unité : importé seulement après 10 min, au chemin d’origine), les suppressions dans le canal retirent le dossier, renommer dossier <-> renommer canal, déplacer un fichier dans le dossier l’envoie vers le canal correspondant (sans renvoi). Supprimer tout le dossier le désactive seulement (le canal reste) ; « Restaurer » dans l’onglet Synchroniser. Les dossiers existants reçoivent un canal lors du premier passage (`meta.pastasMigradas`). Cycle toutes les 2 min ; vérification des suppressions lors de la synchronisation complète (15 min). Test : `test/test-pastas.js`.
+- **0.8.0** (28/11/2026) — **Connexion enregistrée réelle** : l’application ouvre « reconnexion » (nouveau statut) et l’écran ne démarre pas le code QR pendant ce temps (avant, le code QR interrompait la reconnexion) ; code QR/téléphone utilisent un client avec session vide sans supprimer la session enregistrée ; sans internet au démarrage, nouvelle tentative automatique (5 s, 10 s… jusqu’à 30 s) ; demande la connexion uniquement si Telegram indique que la session est terminée (`sessaoValida`). Bouton « Se connecter avec un autre compte ». **Cache de chargement** (`src/previas.js`, `dados\previas`, max 1 Go, supprime les plus anciens) : garde le premier bloc de 1 Mo de chaque fichier et le dernier des vidéos ; lors de la liste d’un dossier (PROPFIND), recherche par lot les données des messages et télécharge en arrière-plan les aperçus de photos/vidéos/musiques/PDF/Office/exe (3 en parallèle, dossier ouvert en premier). Bouton « Vider le cache de chargement » dans Options. Test : `test/test-login-cache.js`.
+- **0.9.0** (28/11/2026) — **Icônes et miniatures rapides**. Cause du ralentissement : Windows lit ~64 Ko de chaque fichier pour dessiner l’icône, mais rclone demandait 16 Mo en avance (`--buffer-size`) et le serveur téléchargeait 4 blocs en parallèle par fichier — dans un dossier de 30 fichiers, ~120 demandes Telegram simultanées. Maintenant `--buffer-size=1M` et `readRange` commence avec 1 bloc puis accélère à 4 lorsque la lecture est continue (copie/vidéo). `.exe/.dll` : lit l’en-tête PE et conserve aussi le bloc contenant les icônes (section ressources, qui se trouve à la fin des gros exe). PDF/Office/EPUB/ZIP conservent la fin. **Préchargeur** (`src/miniaturas.js`) : processus PowerShell séparé, priorité basse, demande à Windows (IShellItemImageFactory) les miniatures/icônes de toute l’unité, 1 à la fois ; elles restent dans thumbcache/iconcache Windows. Le dossier ouvert passe en priorité ; progression dans `dados\miniaturas.json`. Option pour désactiver dans Options. Test : `test/test-icones.js`.
+- **0.9.1** (28/11/2026) — Téléchargements du cache de chargement et du préchargeur de miniatures masqués à l’écran (affichage uniquement pour un téléchargement supérieur à 8 Mo, donc copie/fichier réellement ouvert). `Engine._atividadeVisivel`.
+- **0.9.2** (28/11/2026) — À la connexion, `me()` et `ensureChannel()` ont un délai limite (30 s / 60 s) : si Telegram ne répond pas, reconnexion et nouvelle tentative au lieu de rester bloqué sur « Connexion… ».
+
+- **0.2.3** (27/11/2026) — création de l’application sur my.telegram.org comme dans un navigateur (referer /apps, noms sans « Tele »), enregistre la réponse dans le Journal et, si Telegram refuse, ouvre la page officielle dans l’application déjà connectée et remplie (1 clic sur Create application) ; le code n’a pas besoin d’être saisi de nouveau.
+
+- **0.2.2** (26/11/2026) — supprime le 0 avant l’indicatif (+55 0 92...), affiche l’aperçu du numéro avant l’envoi, valide un numéro incomplet sans utiliser une tentative Telegram.
+
+- **0.2.1** (26/11/2026) — téléphone accepté dans tous les formats (sans DDI, assume +55), erreur affichée dans l’écran et le Journal.
+
+- **0.2.0** (26/11/2026) — connexion par code QR (par défaut) ou téléphone, clé de l’application intégrée,
+  montage automatique juste après connexion, choix automatique d’une lettre libre.
+
+- **0.1.0** (26/11/2026) — première version : connexion, canal privé, unité montée, parties > 2 Go,
+  sauvegarde de l’index dans le canal, zone de notification, installeur + portable.

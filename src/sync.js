@@ -1,41 +1,41 @@
 'use strict';
-// Sincronização:
-//  1) importa arquivos que já estão no Telegram (Mensagens Salvas, grupos, canais) para a unidade,
-//     organizados em \Telegram\<conversa>\<Fotos|Vídeos|...>. Nada é reenviado: a unidade só aponta
-//     para a mensagem original. Apagar na unidade NÃO apaga a mensagem original.
-//  2) mescla o índice entre computadores (merge de 3 vias: base, local, remoto).
+// Synchronisation:
+//  1) importe dans l’unité les fichiers déjà présents dans Telegram (Messages enregistrés, groupes, canaux),
+//     organisés dans \Telegram\<conversation>\<Photos|Vidéos|...>. Rien n’est renvoyé : l’unité pointe seulement
+//     vers le message d’origine. Supprimer dans l’unité ne supprime pas le message d’origine.
+//  2) fusionne l’index entre ordinateurs (fusion à 3 voies : base, local, distant).
 const path = require('path');
 const { keyOf } = require('./index-store');
 
 const PASTA_RAIZ = '/Telegram';
 
 const CATEGORIAS = [
-  ['Fotos', /^(jpe?g|png|gif|webp|bmp|heic|heif|tiff?|svg|ico|raw|cr2|nef|dng|psd)$/],
-  ['Vídeos', /^(mp4|mkv|avi|mov|wmv|flv|webm|m4v|3gp|ts|mts|m2ts|mpe?g|vob)$/],
-  ['Músicas', /^(mp3|wav|flac|aac|ogg|oga|opus|m4a|wma|aiff?|mid|midi)$/],
-  ['Documentos', /^(pdf|docx?|xlsx?|xlsm|pptx?|txt|rtf|odt|ods|odp|csv|epub|mobi|azw3?|md|json|xml|html?|srt|ass)$/],
-  ['Programas', /^(exe|msi|msix|appx|apk|apks|xapk|apkm|aab|dmg|pkg|deb|rpm|appimage|bat|cmd|ps1|jar|sh|reg)$/],
-  ['Compactados', /^(zip|rar|7z|tar|gz|tgz|bz2|xz|zst|iso|img|cab)$/],
+  ['Photos', /^(jpe?g|png|gif|webp|bmp|heic|heif|tiff?|svg|ico|raw|cr2|nef|dng|psd)$/],
+  ['Vidéos', /^(mp4|mkv|avi|mov|wmv|flv|webm|m4v|3gp|ts|mts|m2ts|mpe?g|vob)$/],
+  ['Musiques', /^(mp3|wav|flac|aac|ogg|oga|opus|m4a|wma|aiff?|mid|midi)$/],
+  ['Documents', /^(pdf|docx?|xlsx?|xlsm|pptx?|txt|rtf|odt|ods|odp|csv|epub|mobi|azw3?|md|json|xml|html?|srt|ass)$/],
+  ['Programmes', /^(exe|msi|msix|appx|apk|apks|xapk|apkm|aab|dmg|pkg|deb|rpm|appimage|bat|cmd|ps1|jar|sh|reg)$/],
+  ['Archives', /^(zip|rar|7z|tar|gz|tgz|bz2|xz|zst|iso|img|cab)$/],
 ];
 
 function categoria(nome, mime) {
   const ext = path.extname(nome || '').slice(1).toLowerCase();
   for (const [cat, re] of CATEGORIAS) if (re.test(ext)) return cat;
   const m = String(mime || '');
-  if (m.startsWith('image/')) return 'Fotos';
-  if (m.startsWith('video/')) return 'Vídeos';
-  if (m.startsWith('audio/')) return 'Músicas';
-  if (/pdf|msword|officedocument|text\//.test(m)) return 'Documentos';
-  if (/android\.package|msdownload|x-msi/.test(m)) return 'Programas';
-  if (/zip|rar|7z|compressed|tar/.test(m)) return 'Compactados';
-  return 'Outros';
+  if (m.startsWith('image/')) return 'Photos';
+  if (m.startsWith('video/')) return 'Vidéos';
+  if (m.startsWith('audio/')) return 'Musiques';
+  if (/pdf|msword|officedocument|text\//.test(m)) return 'Documents';
+  if (/android\.package|msdownload|x-msi/.test(m)) return 'Programmes';
+  if (/zip|rar|7z|compressed|tar/.test(m)) return 'Archives';
+  return 'Autres';
 }
 
-/** Nome válido no Windows. */
+/** Nom valide dans Windows. */
 function nomeSeguro(s, padrao) {
   let n = String(s || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '');
   if (/^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i.test(n)) n = '_' + n;
-  if (!n) n = padrao || 'sem nome';
+  if (!n) n = padrao || 'sans nom';
   if (n.length > 150) { const ext = path.extname(n).slice(0, 12); n = n.slice(0, 150 - ext.length) + ext; }
   return n;
 }
@@ -43,7 +43,7 @@ function nomeSeguro(s, padrao) {
 const chaveDoRef = (ref) => (ref.type === 'self' ? 'self' : (ref.type === 'channel' ? 'c' : ref.type === 'chat' ? 'g' : 'u') + ref.id);
 const chaveDaParte = (pt) => (pt.chat ? chaveDoRef(pt.chat) + ':' + pt.msgId : null);
 
-/** Caminho livre: "foto.jpg", "foto (2).jpg", ... */
+/** Chemin livre: "photo.jpg", "photo (2).jpg", ... */
 function caminhoLivre(index, p) {
   if (!index.get(p)) return p;
   const ext = path.posix.extname(p);
@@ -52,16 +52,16 @@ function caminhoLivre(index, p) {
 }
 
 /**
- * Importa os arquivos novos das conversas marcadas.
- * @param tg TelegramStorage   @param index IndexStore   @param conversas lista de meta.sync.chats marcadas
+ * Importe les nouveaux fichiers des conversations sélectionnées.
+ * @param tg TelegramStorage   @param index IndexStore   @param conversations liste de meta.sync.chats sélectionnées
  */
-async function importarConversas(tg, index, conversas, { log, progresso, cancelado } = {}) {
+async function importarConversas(tg, index, conversations, { log, progresso, cancelado } = {}) {
   const conhecidas = new Set();
   for (const n of index.nodes.values()) if (n.type === 'file') for (const pt of n.parts || []) { const k = chaveDaParte(pt); if (k) conhecidas.add(k); }
   let total = 0;
-  for (const c of conversas) {
+  for (const c of conversations) {
     if (cancelado && cancelado()) break;
-    const pasta = `${PASTA_RAIZ}/${nomeSeguro(c.title, 'Conversa')}`;
+    const pasta = `${PASTA_RAIZ}/${nomeSeguro(c.title, 'Conversation')}`;
     const ck = chaveDoRef(c.ref);
     let maior = c.lastId || 0, novos = 0, vistos = 0;
     if (progresso) progresso({ conversa: c.title, novos: 0, vistos: 0 });
@@ -72,10 +72,10 @@ async function importarConversas(tg, index, conversas, { log, progresso, cancela
       if (!info || conhecidas.has(ck + ':' + msg.id)) continue;
       const dir = `${pasta}/${categoria(info.name, info.mime)}`;
       index.mkdirp(dir, true);
-      const p = caminhoLivre(index, `${dir}/${nomeSeguro(info.name, 'arquivo_' + msg.id)}`);
-      const parte = { msgId: msg.id, size: info.size, chat: c.ref };
-      if (info.thumb) parte.thumb = info.thumb;
-      index.putFile(p, { size: info.size, parts: [parte], mtime: (msg.date || 0) * 1000 || Date.now() });
+      const p = caminhoLivre(index, `${dir}/${nomeSeguro(info.name, 'fichier_' + msg.id)}`);
+      const partie = { msgId: msg.id, size: info.size, chat: c.ref };
+      if (info.thumb) partie.thumb = info.thumb;
+      index.putFile(p, { size: info.size, parts: [partie], mtime: (msg.date || 0) * 1000 || Date.now() });
       conhecidas.add(ck + ':' + msg.id);
       novos++; total++;
       if (progresso && novos % 10 === 0) progresso({ conversa: c.title, novos, vistos });
@@ -83,12 +83,12 @@ async function importarConversas(tg, index, conversas, { log, progresso, cancela
     c.lastId = maior;
     c.sinc = Date.now();
     index.changed();
-    if (log) log(`Sincronização: ${c.title} -> ${novos} arquivo(s) novo(s).`);
+    if (log) log(`Synchronisation : ${c.title} -> ${novos} nouveau(x) fichier(s).`);
   }
   return total;
 }
 
-// ---------- mesclagem entre computadores ----------
+// ---------- fusion entre ordinateurs ----------
 const assinatura = (n) => (!n ? null : n.type === 'dir' ? 'd' : JSON.stringify([n.size, n.parts, n.mtime]));
 
 function mesclarMeta(base, local, remoto) {
@@ -102,17 +102,17 @@ function mesclarMeta(base, local, remoto) {
     chats[k] = esc;
   }
   out.sync = { ...(remoto?.sync || {}), ...(local?.sync || {}), chats };
-  // chave de criptografia: vale a mais nova (troca de senha feita em outro PC)
+  // clé de chiffrement : la plus récente gagne (changement de mot de passe fait sur un autre PC)
   if (local?.cifra || remoto?.cifra) out.cifra = (local?.cifra?.at || 0) >= (remoto?.cifra?.at || 0) ? (local?.cifra || remoto.cifra) : remoto.cifra;
-  // pastas = canais: junta por canal (a mais recente vence; lastId = maior)
+  // dossiers = canaux : regroupe par canal (la plus récente gagne ; lastId = le plus grand)
   const porCanal = new Map();
   for (const lado of [base?.pastas, remoto?.pastas, local?.pastas]) {
-    for (const e of Object.values(lado || {})) {
-      if (!e || !e.ref) continue;
-      const id = String(e.ref.id);
+    for (const et of Object.values(lado || {})) {
+      if (!et || !et.ref) continue;
+      const id = String(et.ref.id);
       const atual = porCanal.get(id);
-      const lastId = Math.max(atual?.lastId || 0, e.lastId || 0);
-      porCanal.set(id, !atual || (e.at || 0) >= (atual.at || 0) ? { ...e, lastId } : { ...atual, lastId });
+      const lastId = Math.max(atual?.lastId || 0, et.lastId || 0);
+      porCanal.set(id, !atual || (et.at || 0) >= (atual.at || 0) ? { ...et, lastId } : { ...atual, lastId });
     }
   }
   const ids = new Set([...Object.values(local?.pastas || {}), ...Object.values(remoto?.pastas || {})].filter((e) => e && e.ref).map((e) => String(e.ref.id)));
@@ -121,7 +121,7 @@ function mesclarMeta(base, local, remoto) {
   return out;
 }
 
-/** Merge de 3 vias dos índices (JSON de IndexStore.toJSON). Retorna {json, igualAoRemoto}. */
+/** Fusion à 3 voies des index (JSON de IndexStore.toJSON). Renvoie {json, igualAoRemoto}. */
 function mesclarIndices(base, local, remoto) {
   const mapa = (j) => new Map((j?.nodes || []).filter((n) => n.path !== '/').map((n) => [keyOf(n.path), n]));
   const B = mapa(base), L = mapa(local), R = mapa(remoto);
@@ -131,8 +131,8 @@ function mesclarIndices(base, local, remoto) {
     const sb = assinatura(b), sl = assinatura(l), sr = assinatura(r);
     let pega = null;
     if (l && r) pega = sl === sr ? l : sl === sb ? r : sr === sb ? l : ((r.mtime || 0) > (l.mtime || 0) ? r : l);
-    else if (l) pega = b && sl === sb ? null : l;       // apagado no outro computador
-    else pega = b && sr === sb ? null : r;              // apagado neste computador
+    else if (l) pega = b && sl === sb ? null : l;       // supprimé sur l’autre ordinateur
+    else pega = b && sr === sb ? null : r;              // supprimé sur cet ordinateur
     if (pega) out.set(k, pega);
   }
   const meta = mesclarMeta(base?.meta, local?.meta, remoto?.meta);
@@ -140,7 +140,7 @@ function mesclarIndices(base, local, remoto) {
   let igual = nodes.length === R.size && nodes.every((n) => assinatura(R.get(keyOf(n.path))) === assinatura(n));
   if (igual) igual = JSON.stringify(meta.sync?.chats || {}) === JSON.stringify(remoto?.meta?.sync?.chats || {}) && JSON.stringify(meta.pastas || {}) === JSON.stringify(remoto?.meta?.pastas || {}) && JSON.stringify(meta.cifra || null) === JSON.stringify(remoto?.meta?.cifra || null);
   return {
-    json: { app: 'xerife-teledisco', version: 1, rev: Math.max(local?.rev || 0, remoto?.rev || 0) + (igual ? 0 : 1), nodes, meta },
+    json: { app: 'dracommc-teledisco', version: 1, rev: Math.max(local?.rev || 0, remoto?.rev || 0) + (igual ? 0 : 1), nodes, meta },
     igualAoRemoto: igual,
   };
 }

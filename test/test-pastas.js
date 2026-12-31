@@ -1,5 +1,5 @@
 'use strict';
-// Pastas = canais privados, com um Telegram falso e o servidor da unidade de verdade (HTTP/WebDAV).
+// Dossiers = canaux privés, avec un faux Telegram et le vrai serveur de l’unité (HTTP/WebDAV).
 const assert = require('assert');
 const os = require('os');
 const path = require('path');
@@ -28,7 +28,7 @@ class FakeTG {
   async canalExiste(ref) { return this.canais.has(String(ref.id)); }
   async meusCanais() { return [...this.canais.values()].map((c) => ({ id: c.id, hash: c.hash, title: c.title })); }
   async *varrerCanal(ref, minId) { const b = this._box(ref); for (const m of [...b.msgs.values()].reverse()) if (m.id > minId) yield { msg: m, info: m.info }; }
-  async *readRange(pt, s, e) { const m = this._box(pt.chat || null).msgs.get(pt.msgId); if (!m) throw Object.assign(new Error('sumiu'), { code: 'ENOENT' }); yield m.data.subarray(s, e + 1); }
+  async *readRange(pt, s, e) { const m = this._box(pt.chat || null).msgs.get(pt.msgId); if (!m) throw Object.assign(new Error('disparu'), { code: 'ENOENT' }); yield m.data.subarray(s, e + 1); }
 }
 
 function req(port, method, p, body, headers = {}) {
@@ -48,102 +48,102 @@ function req(port, method, p, body, headers = {}) {
   let srv;
   const engine = { index, tg, log: () => {}, apagarOrfas: (p) => srv._deleteOrphans(p) };
   const pa = new Pastas(engine);
-  pa._agendar = () => {}; // no teste chamamos processarPendentes na mão
+  pa._agendar = () => {}; // dans le test, appelons processarPendentes à la main
   srv = new DriveServer({ index, storage: tg, tmpDir: path.join(tmp, 't'), token: 't', log: () => {},
     ganchos: { canalPara: (p) => pa.canalPara(p), aoCriarPasta: (p) => pa.aoCriarPasta(p), aoMover: (a, b, c) => pa.aoMover(a, b, c), antesDeApagar: (p) => pa.antesDeApagar(p) } });
   const port = await srv.listen(0);
   const url = (p) => p;
 
-  // 1) pasta nova na unidade -> canal privado; arquivos vão para o canal da pasta
+  // 1) nouveau dossier dans l’unité -> canal privé ; les fichiers vont dans le canal du dossier
   assert.strictEqual((await req(port, 'MKCOL', url('/Fotos'))).status, 201);
-  const [r1, r2] = await Promise.all([req(port, 'PUT', '/Fotos/a.jpg', Buffer.from('AAAA')), req(port, 'PUT', '/Fotos/b.jpg', Buffer.from('BB'))]);
+  const [r1, r2] = await Promise.all([req(port, 'PUT', '/Fotos/la.jpg', Buffer.from('AAAA')), req(port, 'PUT', '/Fotos/b.jpg', Buffer.from('BB'))]);
   assert.strictEqual(r1.status, 201); assert.strictEqual(r2.status, 201);
   await pa.processarPendentes();
-  assert.strictEqual(tg.chamadasCriar, 1, 'um canal só por pasta, mesmo com envios ao mesmo tempo');
+  assert.strictEqual(tg.chamadasCriar, 1, 'un seul canal par dossier, même avec des envois simultanés');
   const canalFotos = [...tg.canais.values()][0];
   assert.strictEqual(canalFotos.title, 'Fotos');
-  assert.strictEqual(canalFotos.msgs.size, 2, 'arquivos guardados no canal da pasta');
-  assert.strictEqual(index.get('/Fotos/a.jpg').parts[0].chat.id, canalFotos.id);
+  assert.strictEqual(canalFotos.msgs.size, 2, 'fichiers gardés dans le canal du dossier');
+  assert.strictEqual(index.get('/Fotos/la.jpg').parts[0].chat.id, canalFotos.id);
   await req(port, 'MKCOL', '/Fotos/2024');
   await req(port, 'PUT', '/Fotos/2024/c.txt', Buffer.from('CCC'));
-  assert.strictEqual(canalFotos.msgs.size, 3, 'subpasta usa o canal da pasta de cima');
-  await req(port, 'PUT', '/solto.txt', Buffer.from('raiz'));
-  assert.strictEqual(tg.main.msgs.size, 1, 'arquivo na raiz vai para o canal principal');
-  assert.strictEqual((await req(port, 'GET', '/Fotos/a.jpg')).body.toString(), 'AAAA');
-  console.log('OK: pasta nova vira canal e guarda os arquivos');
+  assert.strictEqual(canalFotos.msgs.size, 3, 'le sous-dossier utilise le canal du dossier parent');
+  await req(port, 'PUT', '/solto.txt', Buffer.from('racine'));
+  assert.strictEqual(tg.main.msgs.size, 1, 'un fichier à la racine va dans le canal principal');
+  assert.strictEqual((await req(port, 'GET', '/Fotos/la.jpg')).body.toString(), 'AAAA');
+  console.log('OK : le nouveau dossier devient un canal et garde les fichiers');
 
-  // 2) mover arquivo para a pasta -> encaminha para o canal dela e apaga do principal
+  // 2) déplacer un fichier vers un dossier -> transféré vers son canal, supprimé du canal principal
   await req(port, 'MOVE', '/solto.txt', null, { Destination: '/Fotos/solto.txt' });
   await pa.processarPendentes();
   assert.strictEqual(tg.main.msgs.size, 0);
   assert.strictEqual(canalFotos.msgs.size, 4);
-  assert.strictEqual((await req(port, 'GET', '/Fotos/solto.txt')).body.toString(), 'raiz');
-  console.log('OK: arquivo movido para a pasta vai para o canal dela');
+  assert.strictEqual((await req(port, 'GET', '/Fotos/solto.txt')).body.toString(), 'racine');
+  console.log('OK : le fichier déplacé vers le dossier va dans son canal');
 
-  // 3) renomear pasta -> renomeia canal
+  // 3) renommer le dossier -> renomme le canal
   await req(port, 'MOVE', '/Fotos', null, { Destination: '/Imagens' });
   assert.strictEqual(canalFotos.title, 'Imagens');
   assert.ok(pa.entrada('/Imagens'));
-  console.log('OK: renomear a pasta renomeia o canal');
+  console.log('OK : renommer le dossier renomme le canal');
 
-  // 4) apagar arquivo dentro da pasta apaga a mensagem do canal
+  // 4) supprimer un fichier du dossier supprime le message du canal
   await req(port, 'DELETE', '/Imagens/b.jpg');
   assert.strictEqual(canalFotos.msgs.size, 3);
-  console.log('OK: apagar arquivo apaga no canal');
+  console.log('OK : supprimer un fichier le supprime dans le canal');
 
-  // 5) canal criado pelo celular vira pasta; envios do celular aparecem
-  const cel = tg.novoCanal('Meus backup de fotos');
+  // 5) un canal créé par le téléphone devient un dossier ; les envois du téléphone apparaissent
+  const cel = tg.novoCanal('Mes backup de fotos');
   tg.postar(cel, 'praia.jpg', Buffer.from('PRAIA'));
   const pdfId = tg.postar(cel, 'nota.pdf', Buffer.from('PDF'));
   await pa.detectar(); await pa.importar();
-  assert.ok(index.get('/Meus backup de fotos/praia.jpg'), 'canal novo virou pasta');
-  assert.strictEqual((await req(port, 'GET', '/Meus backup de fotos/praia.jpg')).body.toString(), 'PRAIA');
-  tg.postar(cel, 'depois.mp4', Buffer.from('V'));
+  assert.ok(index.get('/Mes backup de fotos/praia.jpg'), 'le nouveau canal est devenu un dossier');
+  assert.strictEqual((await req(port, 'GET', '/Mes backup de fotos/praia.jpg')).body.toString(), 'PRAIA');
+  tg.postar(cel, 'après.mp4', Buffer.from('V'));
   await pa.detectar(); await pa.importar();
-  assert.ok(index.get('/Meus backup de fotos/depois.mp4'), 'envio novo pelo celular aparece');
+  assert.ok(index.get('/Mes backup de fotos/après.mp4'), 'un nouvel envoi depuis le téléphone apparaît');
   await pa.importar();
-  assert.strictEqual(index.list('/Meus backup de fotos').length, 3, 'sem duplicar');
-  // os arquivos enviados pela unidade não são importados de novo
-  assert.deepStrictEqual(index.list('/Imagens').map((n) => n.path).sort(), ['/Imagens/2024', '/Imagens/a.jpg', '/Imagens/solto.txt']);
-  console.log('OK: canal criado no celular vira pasta sincronizada');
+  assert.strictEqual(index.list('/Mes backup de fotos').length, 3, 'sans doublon');
+  // les fichiers envoyés par l’unité ne sont pas importés de nouveau
+  assert.deepStrictEqual(index.list('/Imagens').map((n) => n.path).sort(), ['/Imagens/2024', '/Imagens/la.jpg', '/Imagens/solto.txt']);
+  console.log('OK : le canal créé depuis le téléphone devient un dossier synchronisé');
 
-  // 6) apagado no celular -> some da pasta; renomeado no celular -> pasta renomeada
+  // 6) supprimé depuis le téléphone -> disparaît du dossier ; renommé depuis le téléphone -> dossier renommé
   tg.canais.get(cel.id).msgs.delete(pdfId);
   await pa.verificarApagados();
-  assert.ok(!index.get('/Meus backup de fotos/nota.pdf'));
+  assert.ok(!index.get('/Mes backup de fotos/nota.pdf'));
   tg.canais.get(cel.id).title = 'Backup Celular';
   await pa.detectar();
-  assert.ok(index.get('/Backup Celular/praia.jpg'), 'pasta acompanhou o nome do canal');
-  console.log('OK: apagar e renomear pelo celular reflete na unidade');
+  assert.ok(index.get('/Backup Celular/praia.jpg'), 'le dossier a suivi le nom du canal');
+  console.log('OK : supprimer et renommer depuis le téléphone se reflète dans l’unité');
 
-  // 7) apagar a pasta inteira: canal e mensagens ficam; não volta sozinha; dá para trazer de volta
+  // 7) supprimer tout le dossier : canal et messages restent ; ne revient pas seul ; permet de le restaurer
   const antes = canalFotos.msgs.size;
   await req(port, 'DELETE', '/Imagens');
-  assert.strictEqual(canalFotos.msgs.size, antes, 'apagar a pasta não apaga o canal');
+  assert.strictEqual(canalFotos.msgs.size, antes, 'supprimer le dossier ne supprime pas le canal');
   await pa.detectar(); await pa.importar();
-  assert.ok(!index.get('/Imagens'), 'pasta tirada não volta sozinha');
-  for (const m of canalFotos.msgs.values()) m.date -= 3600; // mensagens antigas (recuperáveis)
+  assert.ok(!index.get('/Imagens'), 'le dossier retiré ne revient pas seul');
+  for (const m of canalFotos.msgs.values()) m.date -= 3600; // anciens messages (récupérables)
   pa.reativar(pa.lista().find((x) => x.path === '/Imagens').chave);
   await pa.importar();
-  assert.ok(index.get('/Imagens/2024/c.txt'), 'volta no mesmo caminho (subpasta)');
-  assert.ok(index.get('/Imagens/a.jpg') && index.get('/Imagens/solto.txt'));
-  console.log('OK: apagar a pasta preserva o canal e dá para trazer de volta');
+  assert.ok(index.get('/Imagens/2024/c.txt'), 'revient dans le même chemin (sous-dossier)');
+  assert.ok(index.get('/Imagens/la.jpg') && index.get('/Imagens/solto.txt'));
+  console.log('OK : supprimer le dossier préserve le canal et permet de le restaurer');
 
-  // 8) canal apagado no Telegram -> pasta sai da unidade
+  // 8) canal supprimé dans Telegram -> le dossier quitte l’unité
   tg.canais.delete(cel.id);
   await pa.detectar();
   assert.ok(!index.get('/Backup Celular'));
-  console.log('OK: canal apagado no Telegram some da unidade');
+  console.log('OK : le canal supprimé dans Telegram disparaît de l’unité');
 
-  // 9) outro computador: as pastas vão junto na mesclagem
+  // 9) autre ordinateur : les dossiers voyagent dans la fusion
   const base = { rev: 1, nodes: [], meta: {} };
   const local = index.toJSON();
   const r = mesclarIndices(base, { rev: 1, nodes: [], meta: {} }, local);
   assert.ok(Object.values(r.json.meta.pastas).some((e) => e.title === 'Imagens'));
-  console.log('OK: pastas-canal vão para os outros computadores');
+  console.log('OK : les dossiers-canaux vont vers les autres ordinateurs');
 
   await srv.close();
   fs.rmSync(tmp, { recursive: true, force: true });
-  console.log('TUDO OK');
+  console.log('TOUT OK');
   process.exit(0);
-})().catch((e) => { console.error('FALHOU:', e); process.exit(1); });
+})().catch((e) => { console.error('ÉCHEC :', e); process.exit(1); });

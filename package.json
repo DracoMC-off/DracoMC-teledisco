@@ -1,9 +1,9 @@
 {
-  "name": "xerife-teledisco",
-  "version": "0.10.0",
-  "description": "Xerife TeleDisco - use o Telegram como uma unidade de disco ilimitada no Windows",
+  "name": "dracomc-teledisco",
+  "version": "1.0.0",
+  "description": "DracoMC TeleDisco - utilisez Telegram comme unité de disque illimitée sous Windows",
   "main": "main.js",
-  "author": "Xerife Tech",
+  "author": "DracoMC Tech",
   "license": "MIT",
   "private": true,
   "scripts": {
@@ -12,9 +12,9 @@
     "dist": "node build/limpar-dist.js && electron-builder --win nsis portable && node build/limpar-dist.js"
   },
   "build": {
-    "appId": "tech.xerife.teledisco",
-    "productName": "Xerife TeleDisco",
-    "copyright": "Criado por Xerife Tech",
+    "appId": "tech.dracomc.teledisco",
+    "productName": "DracoMC TeleDisco",
+    "copyright": "Créé par DracoMC-off",
     "files": [
       "main.js",
       "preload.js",
@@ -52,11 +52,11 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Xerife TeleDisco",
-      "artifactName": "Xerife-TeleDisco-${version}-instalador.${ext}"
+      "shortcutName": "DracoMC TeleDisco",
+      "artifactName": "DracoMC-TeleDisco-${version}-installer.${ext}"
     },
     "portable": {
-      "artifactName": "Xerife-TeleDisco-${version}-portatil.${ext}"
+      "artifactName": "DracoMC-TeleDisco-${version}-portable.${ext}"
     }
   },
   "dependencies": {

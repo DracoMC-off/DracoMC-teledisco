@@ -1,20 +1,20 @@
-Xerife TeleDisco — Licença de uso
-Copyright (c) 2026 Xerife Tech · youtube.com/@xerifetech
+DracoMC TeleDisco — Licença de uso
+Copyright (c) 2026 DracoMC-off
 
-O Xerife TeleDisco é GRATUITO.
+O DracoMC TeleDisco é GRATUITO.
 
 Você pode:
   • usar em quantos computadores quiser, em casa ou no trabalho;
   • compartilhar o instalador ou a versão portátil, sem modificar os arquivos,
-    desde que mantenha o crédito "Criado por Xerife Tech";
+    desde que mantenha o crédito "Criado por DracoMC Tech";
   • estudar o código e compilar a sua própria cópia para uso pessoal,
     com a sua própria chave de app do Telegram (my.telegram.org).
 
 Você não pode:
-  • vender o Xerife TeleDisco, cobrar por ele ou incluí-lo em pacotes pagos;
+  • vender o DracoMC TeleDisco, cobrar por ele ou incluí-lo em pacotes pagos;
   • distribuir versões modificadas como se fossem a original.
 
-O Xerife TeleDisco não é afiliado ao Telegram. Os arquivos ficam na conta do
+O DracoMC TeleDisco não é afiliado ao Telegram. Os arquivos ficam na conta do
 próprio usuário, que é responsável pelo que guarda e por seguir os termos do
 Telegram. O programa é fornecido "como está", sem garantias de qualquer tipo:
 o autor não se responsabiliza por danos ou perda de dados. Mantenha cópia do

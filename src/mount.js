@@ -1,7 +1,7 @@
 'use strict';
-// Monta o servidor WebDAV local como letra de unidade.
-// Modo principal: rclone + WinFsp (rápido, com cache, sem limite de tamanho).
-// Modo reserva: cliente WebDAV nativo do Windows (net use) — limite de 50 MB por arquivo.
+// Monte le serveur WebDAV local comme lettre de lecteur.
+// Mode principal: rclone + WinFsp (rapide, avec cache, sans limite de taille).
+// Mode de secours : client WebDAV natif de Windows (net use) — limite de 50 Mo par fichier.
 const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -14,12 +14,12 @@ function winfspInstalled() {
   return candidates.some((p) => fs.existsSync(p));
 }
 
-// IMPORTANTE: nunca usar fs.*Sync em letras de unidade — este mesmo processo serve
-// os arquivos da unidade montada e uma chamada síncrona trava tudo (deadlock).
+// IMPORTANT : ne jamais utiliser fs.*Sync pour les lettres de lecteur — ce même processus sert
+// les fichiers de l’unité montée et un appel synchrone bloque tout (deadlock).
 const driveExists = (L) => new Promise((resolve) => {
   let done = false;
   const finish = (v) => { if (!done) { done = true; clearTimeout(t); resolve(v); } };
-  const t = setTimeout(() => finish(true), 3000); // sem resposta = considera ocupada
+  const t = setTimeout(() => finish(true), 3000); // sans réponse = considérée occupée
   fs.promises.access(`${L}:\\`).then(() => finish(true), (e) => finish(e.code !== 'ENOENT'));
 });
 
@@ -33,9 +33,9 @@ async function freeLetters(skip) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * O rclone cria uma pasta de cache por montagem (o endereço muda a cada vez), e as antigas nunca eram
- * reaproveitadas: em versões anteriores isso enchia o disco C:. Apaga as pastas antigas que não têm
- * nenhum envio pendente ("Dirty"). Devolve {apagados, bytes, mantidas}.
+ * rclone crée un dossier de cache par montage (l’adresse change à chaque fois), et les anciens ne sont jamais
+ * réutilisés : dans les versions précédentes, cela remplissait le disque C:. Supprime les anciens dossiers qui n’ont
+ * aucun envoi en attente ("Dirty"). Renvoie { apagados, bytes, mantidas }.
  */
 async function limparCacheAntigo(cacheDir, manter) {
   const fsp = fs.promises;
@@ -73,6 +73,7 @@ class Mounter {
     this.proc = null;
     this.mode = null;
     this.letter = null;
+    this.onNativeMode = null; // appelé quand le mode natif (net use) est choisi
   }
 
   _emptyConf() { const p = path.join(this.cacheDir, 'rclone-vazio.conf'); if (!fs.existsSync(p)) fs.writeFileSync(p, ''); return p; }
@@ -81,9 +82,11 @@ class Mounter {
 
   async mount({ letter, port, token, label, cacheSizeGB, comCache }) {
     letter = String(letter || 'T').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 1) || 'T';
-    if (await driveExists(letter)) throw new Error(`A letra ${letter}: já está em uso. Escolha outra.`);
+    if (await driveExists(letter)) throw new Error(`La lettre ${letter}: est déjà utilisée. Sélectionnez-en une autre.`);
     if (this.hasRclone() && winfspInstalled()) return this._mountRclone({ letter, port, token, label, cacheSizeGB, comCache });
-    if (!winfspInstalled()) this.log('WinFsp não encontrado — usando modo nativo do Windows (limite de 50 MB por arquivo).');
+    if (!winfspInstalled()) this.log('WinFsp introuvable — utilisation du mode natif de Windows (limite de 50 Mo par fichier).');
+    // net use ne peut pas envoyer le jeton Bearer : le serveur accepte alors les requêtes locales sans jeton.
+    if (this.onNativeMode) this.onNativeMode();
     return this._mountNetUse({ letter, port });
   }
 
@@ -94,12 +97,12 @@ class Mounter {
       `--webdav-url=http://127.0.0.1:${port}/`,
       `--webdav-bearer-token=${token}`,
       '--webdav-vendor=other',
-      // Padrão: envio direto (cache desligado). A cópia do Windows vai direto para o Telegram, sem gravar
-      // nada no disco local. "Com cache" (opção) guarda cópias no disco e permite editar arquivos na unidade.
+      // Par défaut : envoi direct (cache désactivé). La copie Windows va directement vers Telegram, sans rien écrire
+      // sur le disque local. « Avec cache » (option) garde des copies sur le disque et permet de modifier les fichiers dans l’unité.
       ...(comCache ? ['--vfs-cache-mode=full', `--vfs-cache-max-size=${cacheSizeGB || 10}G`, '--vfs-cache-max-age=168h', '--vfs-write-back=3s'] : ['--vfs-cache-mode=off']),
       '--vfs-read-chunk-size=16M',
       '--vfs-read-chunk-size-limit=256M',
-      '--buffer-size=1M', // ícones/miniaturas leem pouco: não puxar 16 MB adiantados de cada arquivo
+      '--buffer-size=1M', // icônes/miniatures lisent peu : ne pas tirer 16 Mo d’avance pour chaque fichier
       '--dir-cache-time=10s',
       '--poll-interval=0',
       '--timeout=2h',
@@ -113,24 +116,24 @@ class Mounter {
       '--no-checksum',
       `--config=${this._emptyConf()}`,
     ];
-    this.log('Montando com rclone em', `${letter}:`, comCache ? '(com cache no disco)' : '(envio direto, sem cache no disco)');
+    this.log('Montage avec rclone sur', `${letter}:`, comCache ? '(avec cache sur le disque)' : '(envoi direct, sans cache sur le disque)');
     const proc = spawn(this.rclonePath, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     this.proc = proc;
     let lastErr = '';
-    // avisos normais do modo direto (o Windows tenta reservar o tamanho do arquivo antes de copiar)
+    // avertissements normaux du mode direct (Windows essaie de réserver la taille du fichier avant de copier)
     const RUIDO = /can't change size without --vfs-cache-mode|is recommended for this remote|symlinks not supported|have no hashes in common/i;
     const onData = (d) => { for (const s of d.toString().split(/\r?\n/).map((x) => x.trim()).filter(Boolean)) { if (RUIDO.test(s)) continue; lastErr = s; this.log('[rclone]', s); } };
     proc.stdout.on('data', onData);
     proc.stderr.on('data', onData);
     let exited = false;
-    proc.on('exit', (code) => { exited = true; this.log('rclone saiu com código', code); if (this.proc === proc) { this.proc = null; this.mode = null; this.letter = null; if (this.onUnexpectedExit) this.onUnexpectedExit(code); } });
+    proc.on('exit', (code) => { exited = true; this.log('rclone s’est arrêté avec le code', code); if (this.proc === proc) { this.proc = null; this.mode = null; this.letter = null; if (this.onUnexpectedExit) this.onUnexpectedExit(code); } });
     for (let i = 0; i < 60; i++) {
-      if (exited) throw new Error('rclone não conseguiu montar: ' + lastErr);
+      if (exited) throw new Error('rclone n’a pas pu monter : ' + lastErr);
       if (await driveExists(letter)) { this.mode = 'rclone'; this.letter = letter; return { mode: 'rclone', letter }; }
       await sleep(500);
     }
     this.unmount();
-    throw new Error('Tempo esgotado esperando a unidade aparecer. ' + lastErr);
+    throw new Error('Délai dépassé en attendant l’apparition de l’unité. ' + lastErr);
   }
 
   _run(cmd, args) {
@@ -140,7 +143,7 @@ class Mounter {
   async _mountNetUse({ letter, port }) {
     await this._run('sc', ['start', 'WebClient']);
     const r = await this._run('net', ['use', `${letter}:`, `http://127.0.0.1:${port}/`, '/persistent:no']);
-    if (!r.ok) throw new Error('Falha no modo nativo (net use): ' + r.out.trim() + '\nInstale o WinFsp (winfsp.dev) para o modo completo.');
+    if (!r.ok) throw new Error('Échec du mode natif (net use) : ' + r.out.trim() + '\nVérifiez le service « WebClient » de Windows ou installez WinFsp (winfsp.dev) pour le mode complet.');
     this.mode = 'netuse'; this.letter = letter;
     return { mode: 'netuse', letter };
   }
@@ -152,7 +155,7 @@ class Mounter {
       const p = this.proc;
       this.proc = null;
       try { p.kill(); } catch {}
-      // garante que o processo saiu (o WinFsp desmonta junto)
+      // s’assure que le processus est arrêté (WinFsp démonte avec lui)
       await this._run('taskkill', ['/PID', String(p.pid), '/T', '/F']);
     }
     this.mode = null; this.letter = null;

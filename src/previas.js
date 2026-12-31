@@ -1,8 +1,8 @@
 'use strict';
-// Cache de carregamento ("prévias"): guarda em disco só o 1º trecho (1 MB) de cada arquivo e, em vídeos,
-// o último (onde fica o índice do MP4). É o que o Windows lê para miniaturas, ícones, duração e
-// propriedades — então abrir uma pasta fica rápido sem baixar os arquivos inteiros.
-// Fica em dados\previas, sobrevive a reinícios e se limita sozinho (apaga os mais antigos).
+// Cache de chargement (« aperçus ») : garde sur le disque seulement le 1er bloc (1 Mo) de chaque fichier et, pour les vidéos,
+// le dernier (où se trouve l’index du MP4). C’est ce que Windows lit pour les miniatures, les icônes, la durée et
+// les propriétés — ainsi, ouvrir un dossier reste rapide sans télécharger les fichiers entiers.
+// Reste dans dados\previas, survit aux redémarrages et se limite seul (supprime les plus anciens).
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
@@ -15,7 +15,7 @@ class Previas {
     this.dir = dir;
     this.limite = limite || LIMITE_PADRAO;
     this.total = 0;
-    this.itens = new Map(); // nome -> {tam, uso}
+    this.itens = new Map(); // nom -> { taille, utilisation }
     this.pronto = this._carregar();
   }
 

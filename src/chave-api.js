@@ -1,12 +1,12 @@
 'use strict';
-// Chave do app no Telegram (api_id/api_hash de my.telegram.org), embutida no build.
-// Assim o usuário final só faz login (QR Code ou telefone), igual ao TeleDrive.
-// Para definir/trocar: node build/definir-chave.js <api_id> <api_hash>
+// Clé de l’application dans Telegram (api_id/api_hash de my.telegram.org), intégrée dans le build.
+// Ainsi, l’utilisateur final fait seulement la connexion (QR Code ou téléphone), comme dans TeleDrive.
+// Pour définir ou changer : node build/definir-chave.js <api_id> <api_hash>
 const fs = require('fs');
 const path = require('path');
 
 const ARQ = path.join(__dirname, 'chave-api.dat');
-const K = Buffer.from('XerifeTech-TeleDisco');
+const K = Buffer.from('DracoMCTech-TeleDisco');
 const xor = (b) => Buffer.from(b.map((x, i) => x ^ K[i % K.length]));
 
 function lerChaveEmbutida() {

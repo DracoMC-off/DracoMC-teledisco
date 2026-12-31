@@ -1,9 +1,9 @@
 'use strict';
-// Teste de ponta a ponta SEM Telegram: armazenamento falso em pasta local,
-// servidor WebDAV real e montagem real com rclone + WinFsp.
-// Uso: node test/test-drive.js
+// Test de bout en bout SANS Telegram : stockage factice dans un dossier local,
+// vrai serveur WebDAV et vrai montage avec rclone + WinFsp.
+// Utilisation : node test/test-drive.js
 const fs = require('fs');
-const fsp = fs.promises; // na unidade montada use SEMPRE async: o mesmo processo serve os arquivos
+const fsp = fs.promises; // dans l’unité montée, utilise TOUJOURS async : le même processus sert les fichiers
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
@@ -30,74 +30,74 @@ const sha = (b) => crypto.createHash('sha1').update(b).digest('hex');
   const token = 'tok' + Date.now();
   const server = new DriveServer({ index, storage, tmpDir: path.join(base, 'temp'), token, log: console.log });
   const port = await server.listen(0);
-  console.log('servidor na porta', port);
+  console.log('serveur sur le port', port);
 
-  // 1) testes HTTP diretos
+  // 1) tests HTTP directs
   const H = { Authorization: `Bearer ${token}` };
   let r = await fetch(`http://127.0.0.1:${port}/`, { method: 'PROPFIND', headers: { ...H, Depth: '1' } });
   assert.strictEqual(r.status, 207);
   r = await fetch(`http://127.0.0.1:${port}/`, { method: 'PROPFIND' });
-  assert.strictEqual(r.status, 401, 'sem token deve recusar');
-  r = await fetch(`http://127.0.0.1:${port}/Pasta%20A`, { method: 'MKCOL', headers: H });
+  assert.strictEqual(r.status, 401, 'sans jeton doit refuser');
+  r = await fetch(`http://127.0.0.1:${port}/Dossier%20A`, { method: 'MKCOL', headers: H });
   assert.strictEqual(r.status, 201);
   const data = crypto.randomBytes(3 * 1024 * 1024 + 123);
-  r = await fetch(`http://127.0.0.1:${port}/Pasta%20A/arquivo%20%C3%A7.bin`, { method: 'PUT', headers: H, body: data });
+  r = await fetch(`http://127.0.0.1:${port}/Dossier%20A/fichier%20%C3%A7.bin`, { method: 'PUT', headers: H, body: data });
   assert.strictEqual(r.status, 201);
-  r = await fetch(`http://127.0.0.1:${port}/Pasta%20A/arquivo%20%C3%A7.bin`, { headers: { ...H, Range: 'bytes=1048570-2097160' } });
+  r = await fetch(`http://127.0.0.1:${port}/Dossier%20A/fichier%20%C3%A7.bin`, { headers: { ...H, Range: 'bytes=1048570-2097160' } });
   assert.strictEqual(r.status, 206);
   const part = Buffer.from(await r.arrayBuffer());
-  assert.ok(part.equals(data.subarray(1048570, 2097161)), 'range incorreto');
-  r = await fetch(`http://127.0.0.1:${port}/Pasta%20A/arquivo%20%C3%A7.bin`, { method: 'MOVE', headers: { ...H, Destination: `http://127.0.0.1:${port}/Pasta%20A/renomeado.bin` } });
+  assert.ok(part.equals(data.subarray(1048570, 2097161)), 'plage incorrecte');
+  r = await fetch(`http://127.0.0.1:${port}/Dossier%20A/fichier%20%C3%A7.bin`, { method: 'MOVE', headers: { ...H, Destination: `http://127.0.0.1:${port}/Dossier%20A/renomeado.bin` } });
   assert.strictEqual(r.status, 201);
-  assert.ok(index.get('/Pasta A/renomeado.bin') && !index.get('/Pasta A/arquivo ç.bin'));
-  assert.strictEqual(storage.uploads, 1, 'mover não pode reenviar');
-  console.log('OK: HTTP (PROPFIND, MKCOL, PUT, Range, MOVE, token)');
+  assert.ok(index.get('/Dossier A/renomeado.bin') && !index.get('/Dossier A/fichier ç.bin'));
+  assert.strictEqual(storage.uploads, 1, 'déplacer ne doit pas renvoyer');
+  console.log('OK : HTTP (PROPFIND, MKCOL, PUT, Range, MOVE, token)');
 
-  // 2) montagem real
+  // 2) montage réel
   const letter = (await freeLetters()).reverse()[0];
   const mounter = new Mounter({ rclonePath: path.join(__dirname, '..', 'vendor', 'rclone.exe'), cacheDir: path.join(base, 'cache'), log: (...a) => console.log(...a) });
   const m = await mounter.mount({ letter, port, token, label: 'TeleDiscoTeste', cacheSizeGB: 1 });
-  console.log('montado', m);
+  console.log('monté', m);
   try {
     const root = `${letter}:\\`;
     const ls = await fsp.readdir(root);
-    assert.deepStrictEqual(ls, ['Pasta A']);
-    const got = await fsp.readFile(path.join(root, 'Pasta A', 'renomeado.bin'));
-    assert.strictEqual(sha(got), sha(data), 'leitura pela unidade difere');
-    console.log('OK: leitura pela unidade', letter);
+    assert.deepStrictEqual(ls, ['Dossier A']);
+    const got = await fsp.readFile(path.join(root, 'Dossier A', 'renomeado.bin'));
+    assert.strictEqual(sha(got), sha(data), 'lecture par l’unité différente');
+    console.log('OK : lecture par l’unité', letter);
 
-    await fsp.mkdir(path.join(root, 'Nova Pasta', 'Sub'), { recursive: true });
+    await fsp.mkdir(path.join(root, 'Nouveau Dossier', 'Sub'), { recursive: true });
     const big = crypto.randomBytes(12 * 1024 * 1024);
-    await fsp.writeFile(path.join(root, 'Nova Pasta', 'Sub', 'grande.dat'), big);
-    await fsp.writeFile(path.join(root, 'nota.txt'), 'olá TeleDisco');
-    await fsp.rename(path.join(root, 'nota.txt'), path.join(root, 'Nova Pasta', 'nota-movida.txt'));
-    // espera o write-back do rclone enviar
+    await fsp.writeFile(path.join(root, 'Nouveau Dossier', 'Sub', 'grand.dat'), big);
+    await fsp.writeFile(path.join(root, 'nota.txt'), 'bonjour TeleDisco');
+    await fsp.rename(path.join(root, 'nota.txt'), path.join(root, 'Nouveau Dossier', 'nota-movida.txt'));
+    // attend que le write-back de rclone envoie
     for (let i = 0; i < 60; i++) {
-      const n = index.get('/Nova Pasta/Sub/grande.dat');
-      const t = index.get('/Nova Pasta/nota-movida.txt');
+      const n = index.get('/Nouveau Dossier/Sub/grand.dat');
+      const t = index.get('/Nouveau Dossier/nota-movida.txt');
       if (n && n.size === big.length && t && t.size > 0 && !index.get('/nota.txt')) break;
       await sleep(500);
     }
-    const n = index.get('/Nova Pasta/Sub/grande.dat');
-    assert.ok(n && n.size === big.length, 'arquivo grande não chegou ao índice');
+    const n = index.get('/Nouveau Dossier/Sub/grand.dat');
+    assert.ok(n && n.size === big.length, 'grand fichier non arrivé dans l’index');
     const chunks = [];
     for (const p of n.parts) for await (const b of storage.readRange(p, 0, p.size - 1)) chunks.push(b);
-    assert.strictEqual(sha(Buffer.concat(chunks)), sha(big), 'conteúdo enviado difere');
-    assert.ok(index.get('/Nova Pasta/nota-movida.txt'), 'renomear entre pastas falhou');
-    console.log('OK: escrita, pastas e mover pela unidade');
+    assert.strictEqual(sha(Buffer.concat(chunks)), sha(big), 'contenu envoyé différent');
+    assert.ok(index.get('/Nouveau Dossier/nota-movida.txt'), 'renommer entre dossiers a échoué');
+    console.log('OK : écriture, dossiers et déplacement par l’unité');
 
-    await fsp.rm(path.join(root, 'Nova Pasta'), { recursive: true, force: true });
-    for (let i = 0; i < 40 && index.get('/Nova Pasta'); i++) await sleep(500);
-    assert.ok(!index.get('/Nova Pasta'), 'apagar pasta falhou');
-    console.log('OK: apagar pasta; mensagens apagadas:', storage.deleted.length);
-    assert.ok(!fs.existsSync(path.join(base, 'temp')), 'envio direto não pode criar pasta temporária');
+    await fsp.rm(path.join(root, 'Nouveau Dossier'), { recursive: true, force: true });
+    for (let i = 0; i < 40 && index.get('/Nouveau Dossier'); i++) await sleep(500);
+    assert.ok(!index.get('/Nouveau Dossier'), 'supprimer le dossier a échoué');
+    console.log('OK : suppression du dossier ; messages supprimés :', storage.deleted.length);
+    assert.ok(!fs.existsSync(path.join(base, 'temp')), 'l’envoi direct ne doit pas créer de dossier temporaire');
     const cacheBytes = fs.existsSync(path.join(base, 'cache')) ? fs.readdirSync(path.join(base, 'cache'), { recursive: true }).map((f) => { try { const st = fs.statSync(path.join(base, 'cache', f)); return st.isFile() ? st.size : 0; } catch { return 0; } }).reduce((a, b) => a + b, 0) : 0;
-    assert.strictEqual(cacheBytes, 0, 'modo direto não pode guardar cache no disco');
-    console.log('OK: nada gravado no disco local (sem temp e sem cache)');
+    assert.strictEqual(cacheBytes, 0, 'le mode direct ne doit pas garder de cache sur le disque');
+    console.log('OK : rien d’enregistré sur le disque local (sans temp ni cache)');
   } finally {
     await mounter.unmount();
     await server.close();
   }
-  console.log('\nTODOS OS TESTES PASSARAM');
+  console.log('\nTOUS LES TESTS SONT PASSÉS');
   process.exit(0);
-})().catch((e) => { console.error('FALHOU:', e); process.exit(1); });
+})().catch((e) => { console.error('ÉCHEC :', e); process.exit(1); });

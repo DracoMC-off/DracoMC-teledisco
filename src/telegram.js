@@ -1,6 +1,6 @@
 'use strict';
-// Conexão com o Telegram (MTProto via GramJS, a mesma base do TeleDrive).
-// Login com a conta do usuário, canal privado como "disco", envio/leitura por partes.
+// Connexion à Telegram (MTProto via GramJS, même base que TeleDrive).
+// Connexion avec le compte de l’utilisateur, canal privé comme « disque », envoi/lecture par parties.
 const fs = require('fs');
 const path = require('path');
 const bigInt = require('big-integer');
@@ -12,16 +12,16 @@ const { Previas } = require('./previas');
 const { aplicarCTR, novoCifrador } = require('./cifra');
 const crypto = require('crypto');
 
-const CHANNEL_TITLE = 'Xerife TeleDisco';
+const CHANNEL_TITLE = 'DracoMC TeleDisco';
 const CHANNEL_MARK = '#teledisco-v1';
 const INDEX_FILE_NAME = 'teledisco-indice.json';
-const CHUNK = 1024 * 1024; // 1 MiB por requisição (máximo do upload.GetFile)
+const CHUNK = 1024 * 1024; // 1 MiB par requête (maximum de upload.GetFile)
 const PARALLEL = 4;
-const UP_PARTE = 512 * 1024;            // tamanho de cada pedaço enviado (máximo do Telegram)
-const UP_GRANDE = 10 * 1024 * 1024;     // acima disso o Telegram exige o envio "grande"
-const UP_PARALELO = 6;                  // pedaços enviados ao mesmo tempo
+const UP_PARTE = 512 * 1024;            // taille de chaque bloc envoyé (maximum Telegram)
+const UP_GRANDE = 10 * 1024 * 1024;     // au-delà, Telegram exige un envoi « grand »
+const UP_PARALELO = 6;                  // blocs envoyés en même temps
 
-/** Onde ficam os recursos (ícones) de um .exe/.dll: lê o cabeçalho PE do 1º trecho. */
+/** Où se trouvent les ressources (icônes) d’un .exe/.dll : lit l’en-tête PE du 1er bloc. */
 function regiaoIconesPE(buf) {
   try {
     if (!buf || buf.length < 64 || buf.readUInt16LE(0) !== 0x5a4d) return null;
@@ -49,8 +49,8 @@ class TelegramStorage {
     this.client = new TelegramClient(new StringSession(session || ''), this.apiId, this.apiHash, {
       connectionRetries: 10,
       autoReconnect: true,
-      deviceModel: 'Xerife TeleDisco',
-      appVersion: '0.10.0',
+      deviceModel: 'DracoMC TeleDisco',
+      appVersion: '1.0.0',
       systemVersion: 'Windows',
     });
     this.client.setLogLevel('error');
@@ -61,15 +61,15 @@ class TelegramStorage {
     this._filaPrev = [];
     this._naFila = new Set();
     this._trabalhando = 0;
-    this._regioes = new Map(); // chave -> Set(offsets) de ícones de .exe
-    this.chave = null; // chave-mestra da criptografia (Opções), quando ligada/desbloqueada
+    this._regioes = new Map(); // clé -> Set(offsets) des icônes de .exe
+    this.chave = null; // clé maîtresse du chiffrement (Options), quand activé/déverrouillé
   }
 
   sessionString() { return this.client.session.save(); }
 
   async connect() { await this.client.connect(); }
 
-  /** true = logado; false = sessão encerrada pelo Telegram; lança erro se for problema de rede. */
+  /** true = connecté ; false = session fermée par Telegram ; lance une erreur en cas de problème réseau. */
   async sessaoValida() {
     try { await this.client.invoke(new Api.updates.GetState()); return true; }
     catch (e) {
@@ -87,7 +87,7 @@ class TelegramStorage {
     return { id: String(u.id), name: [u.firstName, u.lastName].filter(Boolean).join(' '), username: u.username || '', phone: u.phone || '' };
   }
 
-  // ---------- Login em etapas (a interface pede telefone, código, senha 2FA) ----------
+  // ---------- Connexion par étapes (l’interface demande téléphone, code, mot de passe 2FA) ----------
   async sendCode(phone) {
     const r = await this.client.sendCode({ apiId: this.apiId, apiHash: this.apiHash }, phone);
     this._login = { phone, hash: r.phoneCodeHash };
@@ -95,12 +95,12 @@ class TelegramStorage {
   }
 
   async signIn(code) {
-    if (!this._login) throw new Error('Peça o código primeiro');
+    if (!this._login) throw new Error('Demandez d’abord le code.');
     try {
       const r = await this.client.invoke(new Api.auth.SignIn({
         phoneNumber: this._login.phone, phoneCodeHash: this._login.hash, phoneCode: String(code).trim(),
       }));
-      if (r instanceof Api.auth.AuthorizationSignUpRequired) throw new Error('Esse número não tem conta no Telegram. Crie a conta no app do Telegram primeiro.');
+      if (r instanceof Api.auth.AuthorizationSignUpRequired) throw new Error('Ce numéro n’a pas de compte Telegram. Créez d’abord le compte dans l’application Telegram.');
       return { needPassword: false };
     } catch (e) {
       if (e.errorMessage === 'SESSION_PASSWORD_NEEDED') return { needPassword: true };
@@ -109,8 +109,8 @@ class TelegramStorage {
   }
 
   /**
-   * Login por QR Code (igual ao Telegram Desktop/TeleDrive). Chama onQr(url, expiraEm) a cada token novo.
-   * Resolve {needPassword} quando o usuário escaneia; rejeita se cancelado.
+   * Connexion par QR Code (identique à Telegram Desktop/TeleDrive). Appelle onQr(url, expiraEm) à chaque nouveau jeton.
+   * Se résout avec {needPassword} quand l’utilisateur scanne ; rejette si annulé.
    */
   async qrLogin(onQr, cancel) {
     const creds = { apiId: this.apiId, apiHash: this.apiHash };
@@ -137,7 +137,7 @@ class TelegramStorage {
         const tok = t.token;
         const url = 'tg://login?token=' + Buffer.from(tok.token).toString('base64url');
         onQr(url, tok.expires * 1000);
-        // espera escanear, expirar (renova) ou cancelar
+        // attend le scan, l’expiration (renouvellement) ou l’annulation
         const ms = Math.max(5000, Math.min(tok.expires * 1000 - Date.now() - 2000, 30000));
         await new Promise((res) => { wake = res; cancel.wake = res; setTimeout(res, ms); });
         wake = null;
@@ -149,7 +149,7 @@ class TelegramStorage {
           } catch (e) { if (e.errorMessage === 'SESSION_PASSWORD_NEEDED') return { needPassword: true }; throw e; }
         }
       }
-      throw Object.assign(new Error('Login por QR cancelado'), { cancelled: true });
+      throw Object.assign(new Error('Connexion par QR Code annulée'), { cancelled: true });
     } finally {
       this.client.removeEventHandler(handler);
     }
@@ -166,17 +166,17 @@ class TelegramStorage {
     try { await this.client.invoke(new Api.auth.LogOut()); } catch {}
   }
 
-  // ---------- Canal privado ----------
-  /** Usa o canal salvo, procura um existente (marcado) ou cria um novo. */
+  // ---------- Canal privé ----------
+  /** Utilise le canal enregistré, en recherche un existant (marqué) ou en crée un nouveau. */
   async ensureChannel(saved) {
     if (saved && saved.id && saved.hash) {
       this.peer = new Api.InputPeerChannel({ channelId: bigInt(saved.id), accessHash: bigInt(saved.hash) });
       try {
         await this.client.invoke(new Api.channels.GetChannels({ id: [new Api.InputChannel({ channelId: bigInt(saved.id), accessHash: bigInt(saved.hash) })] }));
         return { ...saved, created: false };
-      } catch (e) { this.log('Canal salvo inválido, procurando...', e.message); this.peer = null; }
+      } catch (e) { this.log('Canal enregistré invalide, recherche en cours…', e.message); this.peer = null; }
     }
-    // procura nos diálogos um canal criado pelo app
+    // recherche dans nos dialogues un canal créé par l’application
     for await (const d of this.client.iterDialogs({ limit: 500 })) {
       const ent = d.entity;
       if (ent instanceof Api.Channel && ent.creator && ent.title === CHANNEL_TITLE) {
@@ -191,7 +191,7 @@ class TelegramStorage {
     }
     const res = await this.client.invoke(new Api.channels.CreateChannel({
       title: CHANNEL_TITLE,
-      about: `Armazenamento da unidade Xerife TeleDisco. Não apague as mensagens daqui. ${CHANNEL_MARK}`,
+      about: `Stockage de l’unité DracoMC TeleDisco. Ne supprimez pas les messages ici. ${CHANNEL_MARK}`,
       broadcast: true,
     }));
     const ch = res.chats.find((c) => c instanceof Api.Channel);
@@ -199,8 +199,8 @@ class TelegramStorage {
     return { id: ch.id.toString(), hash: ch.accessHash.toString(), title: ch.title, created: true };
   }
 
-  // ---------- Envio ----------
-  /** Envia um arquivo local como documento. Retorna {msgId, size}. */
+  // ---------- Envoi ----------
+  /** Envoie un fichier local comme document. Renvoie {msgId, size}. */
   async uploadFile(localPath, displayName, caption, onProgress, ref) {
     const size = fs.statSync(localPath).size;
     const file = new CustomFile(displayName || path.basename(localPath), size, localPath);
@@ -216,23 +216,23 @@ class TelegramStorage {
   }
 
   /**
-   * Envio direto, sem arquivo temporário: os bytes que chegam da unidade vão sendo mandados ao Telegram
-   * em pedaços de 512 KB. 'tamanho' (se conhecido) evita guardar nada; sem ele, guarda até 10 MB na memória.
-   * Retorna {escrever(buf), concluir(caption) -> {msgId, size, cx?}, cancelar()}.
+   * Envoi direct, sans fichier temporaire : les octets qui arrivent de l’unité sont envoyés à Telegram
+   * en blocs de 512 Ko. 'taille' (si connue) évite de tout garder ; sinon, garde jusqu’à 10 Mo en mémoire.
+   * Renvoie {escrever(buf), concluir(caption) -> {msgId, size, cx?}, cancelar()}.
    */
   novoEnvio({ nome, tamanho, ref, cifrar, onProgress }) {
     const tg = this;
     const fileId = bigInt.randBetween(bigInt(1), bigInt('9223372036854775807'));
     const cif = cifrar ? novoCifrador(cifrar) : null;
     const conhecido = Number.isFinite(tamanho) && tamanho >= 0;
-    let grande = conhecido ? tamanho > UP_GRANDE : null; // null = ainda não sabe
+    let grande = conhecido ? tamanho > UP_GRANDE : null; // null = encore inconnu
     const totalConhecido = conhecido ? Math.max(1, Math.ceil(tamanho / UP_PARTE)) : -1;
     let pend = [], pendTam = 0, idx = 0, recebido = 0, enviado = 0, erro = null, cancelado = false;
     const voando = new Set();
     const mandar = (i, bytes, total) => {
       const p = (async () => {
         for (let t = 0; ; t++) {
-          if (cancelado) throw new Error('Envio cancelado');
+          if (cancelado) throw new Error('Envoi annulé');
           let sender;
           try {
             sender = await tg.client.getSender(tg.client.session.dcId);
@@ -265,12 +265,12 @@ class TelegramStorage {
       pendTam -= n;
       return out;
     };
-    // manda os pedaços completos; no modo "sem tamanho" guarda sempre o último (ele leva o total)
+    // envoie les blocs complets ; en mode « sans taille », garde toujours le dernier (il porte le total)
     const despejar = async (fim) => {
       const pronto = () => {
         if (grande === null || pendTam === 0) return false;
         if (conhecido) return pendTam >= UP_PARTE || fim;
-        return pendTam > UP_PARTE; // sem tamanho: o último pedaço fica para concluir()
+        return pendTam > UP_PARTE; // sans taille : le dernier bloc reste pour concluir()
       };
       while (pronto()) {
         while (voando.size >= UP_PARALELO) await Promise.race(voando).catch(() => {});
@@ -290,7 +290,7 @@ class TelegramStorage {
       async concluir(caption) {
         if (grande === null) grande = false;
         await despejar(true);
-        if (!conhecido && pendTam > 0) { // último pedaço: agora o total é conhecido
+        if (!conhecido && pendTam > 0) { // dernier bloc : le total est maintenant connu
           await Promise.all([...voando]).catch(() => {});
           if (erro) throw erro;
           const total = idx + 1;
@@ -298,9 +298,9 @@ class TelegramStorage {
         }
         await Promise.all([...voando]).catch(() => {});
         if (erro) throw erro;
-        if (conhecido && recebido !== tamanho) throw new Error(`Envio incompleto (${recebido} de ${tamanho} bytes)`);
+        if (conhecido && recebido !== tamanho) throw new Error(`Envoi incomplet (${recebido} de ${tamanho} octets)`);
         const partes = Math.max(idx, 1);
-        if (!recebido) throw new Error('Arquivo vazio não vai para o Telegram');
+        if (!recebido) throw new Error('Fichier vide : rien à envoyer dans Telegram');
         const arq = grande ? new Api.InputFileBig({ id: fileId, parts: partes, name: nome }) : new Api.InputFile({ id: fileId, parts: partes, name: nome, md5Checksum: '' });
         const ref2 = ref || null;
         const msg = await tg.client.sendFile(ref2 ? tg._peerDe(ref2) : tg.peer, {
@@ -315,16 +315,16 @@ class TelegramStorage {
     };
   }
 
-  /** Decifra (se o arquivo foi enviado com criptografia) um trecho lido no byte 'offset'. */
+  /** Déchiffre (si le fichier a été envoyé chiffré) un bloc lu à l’octet « offset ». */
   _abrir(part, offset, buf) {
     if (!part || typeof part !== 'object' || !part.cx) return buf;
-    if (!this.chave) throw Object.assign(new Error('Este arquivo está cifrado. Digite a senha de criptografia em Opções para abrir.'), { code: 'EACCES' });
+    if (!this.chave) throw Object.assign(new Error('Ce fichier est chiffré. Saisissez le mot de passe de chiffrement dans Options pour l’ouvrir.'), { code: 'EACCES' });
     return aplicarCTR(this.chave, part.cx, offset, buf);
   }
 
   async deleteMessages(ids, ref) {
     const list = [...new Set(ids)].filter((x) => Number.isInteger(x));
-    if (ref && ref.type !== 'channel') return; // só apaga nos canais do TeleDisco
+    if (ref && ref.type !== 'channel') return; // supprime seulement dans nos canaux TeleDisco
     const canal = ref ? new Api.InputChannel({ channelId: bigInt(ref.id), accessHash: bigInt(ref.hash || 0) }) : this.peer;
     const pre = ref ? `channel${ref.id}` : 'tdc';
     for (let i = 0; i < list.length; i += 100) {
@@ -334,11 +334,11 @@ class TelegramStorage {
     }
   }
 
-  // ---------- Pastas = canais privados ----------
+  // ---------- Dossiers = canaux privés ----------
   async criarCanal(titulo) {
     const res = await this.client.invoke(new Api.channels.CreateChannel({
       title: String(titulo).slice(0, 128),
-      about: 'Pasta da unidade Xerife TeleDisco. O que você enviar aqui aparece na pasta do computador. #teledisco-pasta',
+      about: 'Dossier de l’unité DracoMC TeleDisco. Ce que vous envoyez ici apparaît dans le dossier de l’ordinateur. #teledisco-pasta',
       broadcast: true,
     }));
     const ch = res.chats.find((c) => c instanceof Api.Channel);
@@ -349,13 +349,13 @@ class TelegramStorage {
     await this.client.invoke(new Api.channels.EditTitle({ channel: new Api.InputChannel({ channelId: bigInt(ref.id), accessHash: bigInt(ref.hash || 0) }), title: String(titulo).slice(0, 128) }));
   }
 
-  /** Encaminha mensagens (sem reenviar o arquivo). Retorna os novos ids na mesma ordem. */
+  /** Transfère des messages (sans renvoyer le fichier). Renvoie les nouveaux ids dans le même ordre. */
   async encaminhar(deRef, ids, paraRef) {
     const r = await this.client.forwardMessages(this._peerDe(paraRef), { messages: ids, fromPeer: deRef ? this._peerDe(deRef) : this.peer, dropAuthor: true, silent: true });
     return ids.map((_, i) => (r[i] && r[i].id) || null);
   }
 
-  /** Para cada id, true se a mensagem ainda existe com arquivo. */
+  /** Pour chaque id, true si le message existe encore avec un fichier. */
   async mensagensExistem(ref, ids) {
     const msgs = await this.client.getMessages(this._peerDe(ref), { ids });
     return ids.map((_, i) => !!(msgs[i] && msgs[i].media && !(msgs[i] instanceof Api.MessageEmpty)));
@@ -369,11 +369,11 @@ class TelegramStorage {
     } catch (e) {
       const m = e.errorMessage || '';
       if (/CHANNEL_INVALID|CHANNEL_PRIVATE|CHANNEL_PUBLIC_GROUP_NA/.test(m)) return false;
-      return true; // erro de rede: na dúvida, não mexe
+      return true; // erreur réseau : dans le doute, ne touche pas
     }
   }
 
-  /** Canais privados (não grupos) criados por você, menos o canal principal do TeleDisco. */
+  /** Canaux privés (hors groupes) créés par vous, sauf le canal principal de TeleDisco. */
   async meusCanais() {
     const principal = this.peer && this.peer.channelId ? this.peer.channelId.toString() : null;
     const lista = [];
@@ -386,7 +386,7 @@ class TelegramStorage {
     return lista;
   }
 
-  /** Todas as mensagens com arquivo de um canal, com id > minId. Gera {msg, info}. */
+  /** Tous les messages avec fichier d’un canal, avec id > minId. Produit {msg, info}. */
   async *varrerCanal(ref, minId) {
     for await (const msg of this.client.iterMessages(this._peerDe(ref), { minId: minId || 0, waitTime: 1 })) {
       if (!msg || !msg.media) continue;
@@ -394,18 +394,18 @@ class TelegramStorage {
     }
   }
 
-  // ---------- Leitura ----------
-  /** InputPeer de uma conversa (ref salvo no índice) ou o canal do TeleDisco. */
+  // ---------- Lecture ----------
+  /** InputPeer d’une conversation (ref enregistré dans l’index) ou le canal de TeleDisco. */
   _peerDe(ref) {
     if (!ref) return this.peer;
     if (ref.type === 'self') return new Api.InputPeerSelf();
     if (ref.type === 'channel') return new Api.InputPeerChannel({ channelId: bigInt(ref.id), accessHash: bigInt(ref.hash || 0) });
     if (ref.type === 'chat') return new Api.InputPeerChat({ chatId: bigInt(ref.id) });
     if (ref.type === 'user') return new Api.InputPeerUser({ userId: bigInt(ref.id), accessHash: bigInt(ref.hash || 0) });
-    throw new Error('Conversa desconhecida');
+    throw new Error('Conversation inconnue');
   }
 
-  /** Aceita o número da mensagem (canal do TeleDisco) ou a parte do índice {msgId, chat, thumb}. */
+  /** Accepte le numéro du message (canal TeleDisco) ou la partie de l’index {msgId, chat, thumb}. */
   async _message(part, fresh) {
     const ref = typeof part === 'object' ? part.chat : null;
     const msgId = typeof part === 'object' ? part.msgId : part;
@@ -414,7 +414,7 @@ class TelegramStorage {
     if (!fresh && c && Date.now() - c.at < 30 * 60 * 1000) return c.msg;
     const [msg] = await this.client.getMessages(this._peerDe(ref), { ids: [msgId] });
     if (!msg || !msg.media || !(msg.media.document || msg.media.photo)) {
-      throw Object.assign(new Error(`Mensagem ${msgId} não encontrada (foi apagada no Telegram?)`), { code: 'ENOENT' });
+      throw Object.assign(new Error(`Message ${msgId} introuvable (supprimé dans Telegram ?)`), { code: 'ENOENT' });
     }
     this._msgCache.set(ck, { msg, at: Date.now() });
     return msg;
@@ -455,17 +455,17 @@ class TelegramStorage {
         throw e;
       }
     }
-    throw new Error('Falha ao baixar trecho');
+    throw new Error('Échec du téléchargement du bloc');
   }
 
-  // ---------- Cache de carregamento (prévias) ----------
+  // ---------- Cache de chargement (aperçus) ----------
   _chavePrev(part) {
     const ref = typeof part === 'object' ? part.chat : null;
     const id = typeof part === 'object' ? part.msgId : part;
     return (ref ? `${ref.type}${ref.id || ''}` : 'tdc') + ':' + id + (part && part.thumb ? ':' + part.thumb : '');
   }
 
-  /** O 1º trecho de todo arquivo e o último (se o tamanho é conhecido) ficam guardados em disco. */
+  /** Le 1er bloc de chaque fichier et le dernier (si la taille est connue) restent conservés sur le disque. */
   _cacheavel(part, offset) {
     if (!this.previas) return false;
     if (offset === 0) return true;
@@ -475,7 +475,7 @@ class TelegramStorage {
     return !!r && r.has(offset);
   }
 
-  /** Trechos com os ícones de um .exe (até 6 MB), a partir do 1º trecho. */
+  /** Blocs avec les icônes d’un .exe (jusqu’à 6 Mo), à partir du 1er bloc. */
   _anotarRegiao(part, buf0) {
     const r = regiaoIconesPE(buf0);
     if (!r) return [];
@@ -498,13 +498,13 @@ class TelegramStorage {
   }
 
   /**
-   * Ao abrir uma pasta: busca de uma vez os dados das mensagens e baixa em segundo plano o começo
-   * dos arquivos que o Windows lê para miniaturas/propriedades (fotos, vídeos, músicas, PDF, Office, .exe).
+   * À l’ouverture d’un dossier : recherche une fois les données des messages et télécharge en arrière-plan le début
+   * des fichiers que Windows lit pour les miniatures/propriétés (photos, vidéos, musiques, PDF, Office, .exe).
    */
   preaquecer(arquivos) {
     if (!this.previas) return;
     const RE = /\.(jpe?g|png|gif|webp|bmp|heic|tiff?|mp4|mkv|mov|avi|wmv|webm|m4v|3gp|mp3|m4a|flac|wav|ogg|opus|pdf|docx?|xlsx?|pptx?|exe|dll|epub|psd|zip|apk)$/i;
-    const FIM = /\.(mp4|mov|m4v|3gp|mkv|webm|avi|pdf|docx|xlsx|pptx|epub|zip|apk)$/i; // índice/sumário no fim do arquivo
+    const FIM = /\.(mp4|mov|m4v|3gp|mkv|webm|avi|pdf|docx|xlsx|pptx|epub|zip|apk)$/i; // index/résumé à la fin du fichier
     const novos = [];
     for (const f of arquivos.slice(0, 300)) {
       if (!RE.test(f.path) || !f.parts || !f.parts.length) continue;
@@ -519,7 +519,7 @@ class TelegramStorage {
       }
     }
     if (!novos.length) return;
-    this._filaPrev = novos.concat(this._filaPrev).slice(0, 600); // pasta aberta agora tem prioridade
+    this._filaPrev = novos.concat(this._filaPrev).slice(0, 600); // le dossier ouvert maintenant est prioritaire
     this._aquecerMensagens(novos.map((x) => x.part)).catch(() => {}).finally(() => this._rodarFila());
   }
 
@@ -551,7 +551,7 @@ class TelegramStorage {
       this._trabalhando++;
       (async () => {
         const buf = await this._trecho(x.part, x.o, {});
-        if (x.o === 0) { // .exe: já busca também o pedaço onde ficam os ícones
+        if (x.o === 0) { // .exe : recherche aussi le bloc où se trouvent les icônes
           let claro = null; try { claro = this._abrir(x.part, 0, buf); } catch {}
           const extra = this._anotarRegiao(x.part, claro).map((o) => ({ part: x.part, o, k: this._chavePrev(x.part) + '@' + o }))
             .filter((y) => !this._naFila.has(y.k));
@@ -562,18 +562,18 @@ class TelegramStorage {
     }
   }
 
-  /** Lê bytes [start, end] (inclusivo) de uma parte. Gerador assíncrono de Buffers, com downloads em paralelo. */
+  /** Lit les octets [start, end] (inclus) d’une partie. Générateur asynchrone de Buffers, avec téléchargements en parallèle. */
   async *readRange(part, start, end) {
     if (end < start) return;
-    if (part && part.cx && !this.chave) this._abrir(part, 0, Buffer.alloc(0)); // erro claro: falta a senha
+    if (part && part.cx && !this.chave) this._abrir(part, 0, Buffer.alloc(0)); // erreur claire : mot de passe manquant
     const first = Math.floor(start / CHUNK) * CHUNK;
     const offsets = [];
     for (let o = first; o <= end; o += CHUNK) offsets.push(o);
     const state = {};
     const pending = [];
     let next = 0;
-    // O Windows lê só o começo de dezenas de arquivos para montar ícones/miniaturas: 1 pedaço por vez
-    // até ficar claro que é uma leitura contínua (cópia/vídeo), aí baixa 4 em paralelo.
+    // Windows lit seulement le début de dizaines de fichiers pour monter les icônes/miniatures : 1 bloc à la fois
+    // jusqu’à ce qu’il soit clair que la lecture est continue (copie/vidéo), alors télécharge 4 blocs en parallèle.
     let paralelo = 1, lidos = 0;
     const launch = () => { while (pending.length < paralelo && next < offsets.length) { const o = offsets[next++]; pending.push({ o, p: this._trecho(part, o, state) }); } };
     launch();
@@ -585,29 +585,29 @@ class TelegramStorage {
       const s = Math.max(start - o, 0);
       const e = Math.min(end - o + 1, buf.length);
       if (s < e) yield buf.subarray(s, e);
-      if (buf.length < CHUNK) break; // fim do arquivo
+      if (buf.length < CHUNK) break; // fin du fichier
     }
   }
 
-  // ---------- Sincronização: conversas e mídia ----------
-  /** Mensagens Salvas + canais e grupos da conta (menos o canal do próprio TeleDisco). */
+  // ---------- Synchronisation: conversations et média ----------
+  /** Messages enregistrés + canaux et groupes du compte (sauf le canal de TeleDisco lui-même). */
   async listarConversas() {
     const meuCanal = this.peer && this.peer.channelId ? this.peer.channelId.toString() : null;
-    const lista = [{ key: 'self', title: 'Mensagens Salvas', kind: 'salvas', ref: { type: 'self' }, criador: true }];
+    const lista = [{ key: 'self', title: 'Messages Enregistrées', kind: 'salvas', ref: { type: 'self' }, criador: true }];
     for await (const d of this.client.iterDialogs({ limit: 2000 })) {
       const e = d.entity;
       if (e instanceof Api.Channel) {
         if (e.left || e.id.toString() === meuCanal) continue;
-        lista.push({ key: 'c' + e.id, title: e.title || 'Sem nome', kind: e.megagroup ? 'grupo' : 'canal', ref: { type: 'channel', id: e.id.toString(), hash: e.accessHash.toString() }, criador: !!e.creator, admin: !!e.adminRights, privado: !e.username });
+        lista.push({ key: 'c' + e.id, title: e.title || 'Sans nom', kind: e.megagroup ? 'groupe' : 'canal', ref: { type: 'channel', id: e.id.toString(), hash: e.accessHash.toString() }, criador: !!e.creator, admin: !!e.adminRights, privado: !e.username });
       } else if (e instanceof Api.Chat) {
         if (e.deactivated || e.left || e.migratedTo) continue;
-        lista.push({ key: 'g' + e.id, title: e.title || 'Sem nome', kind: 'grupo', ref: { type: 'chat', id: e.id.toString() }, criador: !!e.creator, admin: !!e.adminRights, privado: true });
+        lista.push({ key: 'g' + e.id, title: e.title || 'Sans nom', kind: 'groupe', ref: { type: 'chat', id: e.id.toString() }, criador: !!e.creator, admin: !!e.adminRights, privado: true });
       }
     }
     return lista;
   }
 
-  /** Percorre fotos, vídeos, arquivos e músicas de uma conversa com id > minId. Gera {msg, info}. */
+  /** Parcourt photos, vidéos, fichiers et musiques d’une conversation avec id > minId. Produit {msg, info}. */
   async *varrerMidia(ref, minId) {
     const peer = ref.type === 'self' ? 'me' : this._peerDe(ref);
     const vistos = new Set();
@@ -621,17 +621,17 @@ class TelegramStorage {
     }
   }
 
-  // ---------- Backup do índice dentro do próprio canal ----------
+  // ---------- Sauvegarde de l’index dans le canal principal ----------
   async backupIndex(json) {
     const buf = Buffer.from(JSON.stringify(json));
     const envio = this.novoEnvio({ nome: INDEX_FILE_NAME, tamanho: buf.length });
     for (let o = 0; o < buf.length; o += UP_PARTE) await envio.escrever(buf.subarray(o, o + UP_PARTE));
-    const { msgId } = await envio.concluir(`${CHANNEL_MARK} índice rev ${json.rev}`);
+    const { msgId } = await envio.concluir(`${CHANNEL_MARK} index rev ${json.rev}`);
     try { await this.client.invoke(new Api.messages.UpdatePinnedMessage({ peer: this.peer, id: msgId, silent: true })); } catch {}
     return msgId;
   }
 
-  /** Procura o backup de índice mais recente no canal. Se for o mesmo de 'conhecido', não baixa. */
+  /** Recherche la sauvegarde d’index la plus récente dans le canal. Si c’est la même que 'connu', ne la télécharge pas. */
   async findLatestIndex(conhecido) {
     const msgs = await this.client.getMessages(this.peer, { limit: 30, search: INDEX_FILE_NAME });
     let best = null;
@@ -668,14 +668,14 @@ function dataNome(msg) {
   return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;
 }
 
-/** Nome, tamanho e tipo do arquivo de uma mensagem; null se não for arquivo (figurinha, GIF, voz, vídeo redondo). */
+/** Nom, taille et type du fichier d’un message ; null si ce n’est pas un fichier (autocollant, GIF, message vocal, vidéo ronde). */
 function infoMidia(msg) {
   const m = msg.media;
   if (!m) return null;
   if (m.photo && m.photo.sizes) {
     const f = maiorFoto(m.photo);
     if (!f.size) return null;
-    return { name: `foto_${dataNome(msg)}_${msg.id}.jpg`, size: f.size, mime: 'image/jpeg', thumb: f.type };
+    return { name: `photo_${dataNome(msg)}_${msg.id}.jpg`, size: f.size, mime: 'image/jpeg', thumb: f.type };
   }
   const doc = m.document;
   if (!doc || !doc.attributes) return null;
@@ -688,7 +688,7 @@ function infoMidia(msg) {
   const mime = doc.mimeType || '';
   let name = at(Api.DocumentAttributeFilename)?.fileName;
   if (!name && audio && (audio.performer || audio.title)) name = [audio.performer, audio.title].filter(Boolean).join(' - ') + (EXT_MIME[mime] || '.mp3');
-  if (!name) name = `${video ? 'video' : audio ? 'audio' : 'arquivo'}_${dataNome(msg)}_${msg.id}${EXT_MIME[mime] || ''}`;
+  if (!name) name = `${video ? 'video' : audio ? 'audio' : 'fichier'}_${dataNome(msg)}_${msg.id}${EXT_MIME[mime] || ''}`;
   return { name, size: Number(doc.size), mime };
 }
 

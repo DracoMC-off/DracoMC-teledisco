@@ -1,6 +1,6 @@
 'use strict';
-// Índice da unidade: árvore de pastas/arquivos -> mensagens do Telegram.
-// Guardado em JSON local e com backup no próprio canal (ver telegram.js).
+// Index de l’unité : arborescence de dossiers/fichiers -> messages Telegram.
+// Conservé dans un JSON local et sauvegardé dans le canal principal (voir telegram.js).
 const fs = require('fs');
 const path = require('path');
 
@@ -14,17 +14,17 @@ function norm(p) {
   }
   return '/' + parts.join('/');
 }
-const keyOf = (p) => norm(p).toLowerCase(); // Windows: nomes sem diferenciar maiúsculas
+const keyOf = (p) => norm(p).toLowerCase(); // Windows : noms sans tenir compte des majuscules
 const parentOf = (p) => { const n = norm(p); const i = n.lastIndexOf('/'); return i <= 0 ? '/' : n.slice(0, i); };
 const baseOf = (p) => { const n = norm(p); return n.slice(n.lastIndexOf('/') + 1); };
-/** Identifica a mensagem de uma parte: "tdc:12" (canal principal), "c123:45" (canal), "self:9" (Mensagens Salvas)... */
+/** Identifie le message d’une partie : "tdc:12" (canal principal), "c123:45" (canal), "self:9" (Messages enregistrés)... */
 const tagParte = (pt) => (pt.chat ? (pt.chat.type === 'self' ? 'self' : (pt.chat.type === 'channel' ? 'c' : pt.chat.type === 'chat' ? 'g' : 'u') + pt.chat.id) + ':' + pt.msgId : 'tdc:' + pt.msgId);
 
 class IndexStore {
   constructor(file) {
     this.file = file;
     this.nodes = new Map();   // key -> node
-    this.children = new Map(); // key da pasta -> Set(key filho)
+    this.children = new Map(); // key de dossier -> Set(key enfant)
     this.rev = 0;
     this.onChange = null;
     this._saveTimer = null;
@@ -59,7 +59,7 @@ class IndexStore {
   }
 
   toJSON() {
-    return { app: 'xerife-teledisco', version: 1, rev: this.rev, savedAt: Date.now(), nodes: [...this.nodes.values()], meta: this.meta };
+    return { app: 'dracommc-teledisco', version: 1, rev: this.rev, savedAt: Date.now(), nodes: [...this.nodes.values()], meta: this.meta };
   }
 
   _insert(node) {
@@ -99,7 +99,7 @@ class IndexStore {
     if (n === '/') return this.nodes.get('/');
     const existing = this.get(n);
     if (existing) {
-      if (existing.type !== 'dir') throw Object.assign(new Error('Existe um arquivo com esse nome'), { code: 'ENOTDIR' });
+      if (existing.type !== 'dir') throw Object.assign(new Error('Un fichier porte déjà ce nom'), { code: 'ENOTDIR' });
       return existing;
     }
     this.mkdirp(parentOf(n), true);
@@ -112,21 +112,21 @@ class IndexStore {
 
   mkdir(p) {
     const n = norm(p);
-    if (this.get(n)) throw Object.assign(new Error('Já existe'), { code: 'EEXIST' });
+    if (this.get(n)) throw Object.assign(new Error('Existe déjà'), { code: 'EEXIST' });
     const parent = this.get(parentOf(n));
-    if (!parent || parent.type !== 'dir') throw Object.assign(new Error('Pasta pai não existe'), { code: 'ENOENT' });
+    if (!parent || parent.type !== 'dir') throw Object.assign(new Error('Le dossier parent n’existe pas'), { code: 'ENOENT' });
     const node = this.mkdirp(n, true);
     this.changed();
     return node;
   }
 
-  /** Grava/atualiza arquivo. Retorna as partes antigas (para apagar no Telegram se ficarem órfãs). */
+  /** Enregistre ou met à jour un fichier. Renvoie les anciennes parties (à supprimer de Telegram si elles deviennent orphelines). */
   putFile(p, { size, parts, mtime }) {
     const n = norm(p);
     const parent = this.get(parentOf(n));
-    if (!parent || parent.type !== 'dir') throw Object.assign(new Error('Pasta pai não existe'), { code: 'ENOENT' });
+    if (!parent || parent.type !== 'dir') throw Object.assign(new Error('Le dossier parent n’existe pas'), { code: 'ENOENT' });
     const old = this.get(n);
-    if (old && old.type === 'dir') throw Object.assign(new Error('É uma pasta'), { code: 'EISDIR' });
+    if (old && old.type === 'dir') throw Object.assign(new Error('Est un dossier'), { code: 'EISDIR' });
     const now = Date.now();
     const node = { path: old ? old.path : n, type: 'file', size, parts, mtime: mtime || now, ctime: old ? old.ctime : now };
     if (old) this.nodes.set(keyOf(n), node); else this._insert(node);
@@ -134,12 +134,12 @@ class IndexStore {
     return old ? old.parts || [] : [];
   }
 
-  /** Remove arquivo ou pasta (recursivo). Retorna todas as partes removidas. */
+  /** Retire un fichier ou un dossier (récursivement). Renvoie toutes les parties supprimées. */
   remove(p) {
     const k = keyOf(p);
-    if (k === '/') throw Object.assign(new Error('Não pode apagar a raiz'), { code: 'EPERM' });
+    if (k === '/') throw Object.assign(new Error('Impossible de supprimer la racine'), { code: 'EPERM' });
     const node = this.nodes.get(k);
-    if (!node) throw Object.assign(new Error('Não encontrado'), { code: 'ENOENT' });
+    if (!node) throw Object.assign(new Error('Introuvable'), { code: 'ENOENT' });
     const removed = [];
     const walk = (key) => {
       const nd = this.nodes.get(key);
@@ -155,24 +155,24 @@ class IndexStore {
     return removed;
   }
 
-  /** Move/renomeia. Só mexe no índice: nada é reenviado ao Telegram. */
+  /** Déplace ou renomme. Modifie seulement l’index : rien n’est renvoyé à Telegram. */
   move(from, to, overwrite) {
     const src = this.get(from);
-    if (!src) throw Object.assign(new Error('Origem não existe'), { code: 'ENOENT' });
+    if (!src) throw Object.assign(new Error('La source n’existe pas'), { code: 'ENOENT' });
     const dst = norm(to);
     if (keyOf(dst) === keyOf(from) && src.path === dst) return [];
     if ((keyOf(dst) + '/').startsWith(keyOf(from) + '/') && keyOf(dst) !== keyOf(from)) {
-      throw Object.assign(new Error('Não pode mover para dentro de si mesmo'), { code: 'EINVAL' });
+      throw Object.assign(new Error('Impossible de déplacer un dossier dans lui-même'), { code: 'EINVAL' });
     }
     const parent = this.get(parentOf(dst));
-    if (!parent || parent.type !== 'dir') throw Object.assign(new Error('Pasta destino não existe'), { code: 'ENOENT' });
+    if (!parent || parent.type !== 'dir') throw Object.assign(new Error('Le dossier de destination n’existe pas'), { code: 'ENOENT' });
     let removed = [];
     const existing = this.get(dst);
     if (existing && keyOf(dst) !== keyOf(from)) {
-      if (!overwrite) throw Object.assign(new Error('Destino existe'), { code: 'EEXIST' });
+      if (!overwrite) throw Object.assign(new Error('La destination existe déjà'), { code: 'EEXIST' });
       removed = this.remove(dst);
     }
-    // coleta subárvore
+    // collecte du sous-arbre
     const items = [];
     const walk = (key) => {
       const nd = this.nodes.get(key);
@@ -182,10 +182,10 @@ class IndexStore {
     const srcKey = keyOf(from);
     walk(srcKey);
     const srcPath = src.path;
-    // remove da árvore
+    // retire de l’arborescence
     for (const nd of items) { this.nodes.delete(keyOf(nd.path)); this.children.delete(keyOf(nd.path)); }
     this.children.get(keyOf(parentOf(srcPath)))?.delete(srcKey);
-    // reinsere com novo caminho (pais antes dos filhos)
+    // réinsère avec le nouveau chemin (parents avant les enfants)
     for (const nd of items) {
       nd.path = dst + nd.path.slice(srcPath.length);
       this._insert(nd);
@@ -196,11 +196,11 @@ class IndexStore {
 
   copy(from, to, overwrite) {
     const src = this.get(from);
-    if (!src) throw Object.assign(new Error('Origem não existe'), { code: 'ENOENT' });
+    if (!src) throw Object.assign(new Error('La source n’existe pas'), { code: 'ENOENT' });
     const dst = norm(to);
     let removed = [];
     if (this.get(dst)) {
-      if (!overwrite) throw Object.assign(new Error('Destino existe'), { code: 'EEXIST' });
+      if (!overwrite) throw Object.assign(new Error('La destination existe déjà'), { code: 'EEXIST' });
       removed = this.remove(dst);
     }
     const srcPath = src.path;
@@ -214,13 +214,13 @@ class IndexStore {
     for (const nd of items) {
       const copy = JSON.parse(JSON.stringify(nd));
       copy.path = dst + nd.path.slice(srcPath.length);
-      this._insert(copy); // cópia compartilha as mesmas mensagens (sem reenviar)
+      this._insert(copy); // la copie partage les mêmes messages (sans renvoyer)
     }
     this.changed();
     return removed;
   }
 
-  /** Mensagens ainda usadas por algum arquivo (cópias compartilham mensagens). Conjunto de tagParte. */
+  /** Messages encore utilisés par un fichier (les copies partagent les messages). Ensemble de tagParte. */
   usedTags() {
     const s = new Set();
     for (const n of this.nodes.values()) if (n.type === 'file') for (const pt of n.parts || []) s.add(tagParte(pt));

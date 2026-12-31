@@ -1,18 +1,18 @@
 'use strict';
-// Pastas = canais privados.
-//  - Cada pasta criada na raiz da unidade (menos \Telegram) ganha um canal privado com o mesmo nome;
-//    os arquivos dessa pasta (e subpastas) vão para esse canal.
-//  - Cada canal privado seu (inclusive criado pelo celular) vira uma pasta na unidade; o que for
-//    enviado no canal aparece na pasta, e o que for apagado no canal some da pasta.
-//  - Renomear a pasta renomeia o canal (e vice-versa).
-//  - Apagar a pasta inteira só tira ela da unidade: o canal e os arquivos continuam no Telegram
-//    (proteção contra perda). Dá para trazer de volta na aba Sincronizar.
-// Tudo fica no índice (meta.pastas), então os outros computadores recebem junto.
+// Dossiers = canaux privés.
+//  - Chaque dossier créé à la racine de l’unité (sauf \Telegram) reçoit un canal privé du même nom ;
+//    les fichiers de ce dossier (et de ses sous-dossiers) vont dans ce canal.
+//  - Chaque canal privé vous appartenant (même créé depuis le téléphone) devient un dossier dans l’unité ; ce qui est
+//    envoyé dans le canal apparaît dans le dossier, et ce qui est supprimé dans le canal disparaît du dossier.
+//  - Renommer le dossier renomme le canal (et vice-versa).
+//  - Supprimer tout le dossier le retire seulement de l’unité : le canal et les fichiers restent dans Telegram
+//    (protection contre la perte). Permet de le restaurer dans l’onglet Synchroniser.
+// Tout reste dans l’index (meta.pastas), ainsi les autres ordinateurs le reçoivent aussi.
 const path = require('path');
 const { keyOf, parentOf, baseOf, norm } = require('./index-store');
 const { nomeSeguro, chaveDaParte, PASTA_RAIZ } = require('./sync');
 
-const ESPERA_LEGENDA = 10 * 60 * 1000; // arquivos enviados pela unidade de outro PC: espera o índice dele chegar
+const ESPERA_LEGENDA = 10 * 60 * 1000; // fichiers envoyés par l’unité d’un autre PC : attend que son index arrive
 const tag = (pt) => chaveDaParte(pt) || 'tdc:' + pt.msgId;
 
 class Pastas {
@@ -30,7 +30,7 @@ class Pastas {
 
   mapa() { const m = this.index.meta; if (!m.pastas || typeof m.pastas !== 'object') m.pastas = {}; return m.pastas; }
 
-  /** Pasta da raiz que contém p ("/Fotos/2024/a.jpg" -> "/Fotos"); null para a raiz e para \Telegram. */
+  /** Dossier racine qui contient p ("/Photos/2024/a.jpg" -> "/Photos") ; null pour la racine et pour \Telegram. */
   topo(p) {
     const n = norm(p);
     const seg = n.split('/')[1];
@@ -43,7 +43,7 @@ class Pastas {
   entrada(top) { return top ? this.mapa()[keyOf(top)] || null : null; }
   porCanal(id) { return Object.values(this.mapa()).find((x) => x.ref && String(x.ref.id) === String(id)) || null; }
 
-  /** Canal onde guardar um arquivo novo em p (null = canal principal do TeleDisco). Cria o canal se precisar. */
+  /** Canal où enregistrer un nouveau fichier dans p (null = canal principal TeleDisco). Crée le canal si nécessaire. */
   async canalPara(p) {
     const top = this.topo(p);
     if (!top || norm(p) === top) return null;
@@ -59,10 +59,10 @@ class Pastas {
     if (this._criando.has(k)) return this._criando.get(k);
     const pr = (async () => {
       const antiga = this.mapa()[k];
-      if (antiga && antiga.off) { // a pasta voltou: reaproveita o canal antigo
+      if (antiga && antiga.off) { // dossier revenu : réutilise l’ancien canal
         antiga.off = false; antiga.at = Date.now(); antiga.lastId = 0;
         this.index.changed();
-        this.log(`Pasta "${baseOf(top)}" ligada de novo ao canal "${antiga.title}".`);
+        this.log(`Dossier « ${baseOf(top)} » réactivé sur le canal « ${antiga.title} ».`);
         return antiga;
       }
       const titulo = baseOf(top);
@@ -70,51 +70,51 @@ class Pastas {
       const e = { path: top, title: titulo, ref, lastId: 0, at: Date.now() };
       this.mapa()[k] = e;
       this.index.changed();
-      this.log(`Canal privado "${titulo}" criado para a pasta ${top}.`);
+      this.log(`Canal privé « ${titulo} » créé pour le dossier ${top}.`);
       return e;
     })().finally(() => this._criando.delete(k));
     this._criando.set(k, pr);
     return pr;
   }
 
-  // ---------- ganchos da unidade (webdav) ----------
+  // ---------- hooks de l’unité (WebDAV) ----------
   aoCriarPasta(p) { const t = this.topo(p); if (t) { this.pendentes.add(t); this._agendar(); } }
 
   aoMover(from, to, copia) {
     const deTop = this.topo(from), paraTop = this.topo(to);
     const e = this.entrada(deTop);
     if (!copia && e && norm(from) === deTop) {
-      if (paraTop && norm(to) === paraTop) { // pasta da raiz renomeada -> renomeia o canal
+      if (paraTop && norm(to) === paraTop) { // dossier racine renommé -> renomme le canal
         delete this.mapa()[keyOf(deTop)];
         e.path = paraTop; e.title = baseOf(paraTop); e.at = Date.now();
         this.mapa()[keyOf(paraTop)] = e;
         this.index.changed();
-        if (!e.off) this.tg.renomearCanal(e.ref, e.title).then(() => this.log(`Canal renomeado para "${e.title}".`)).catch((x) => this.log('Não consegui renomear o canal:', x.errorMessage || x.message));
+        if (!e.off) this.tg.renomearCanal(e.ref, e.title).then(() => this.log(`Canal renommé en « ${e.title} ».`)).catch((x) => this.log('Impossible de renommer le canal :', x.errorMessage || x.message));
         return;
       }
-      // a pasta deixou de ser da raiz: o canal fica guardado (desligado)
+      // le dossier a quitté la racine : le canal reste conservé (désactivé)
       e.off = true; e.at = Date.now(); this.index.changed();
     }
     if (paraTop) { this.pendentes.add(paraTop); this._agendar(); }
   }
 
-  /** Antes de apagar p. Retorna true se as mensagens NÃO devem ser apagadas (pasta-canal inteira). */
+  /** Avant de supprimer p. Renvoie true si les messages ne doivent pas être supprimés (dossier-canal entier). */
   antesDeApagar(p) {
     const top = this.topo(p);
     const e = this.entrada(top);
     if (!e || norm(p) !== top || e.off) return false;
     e.off = true; e.at = Date.now();
     this.index.changed();
-    this.log(`Pasta "${baseOf(top)}" tirada da unidade. O canal "${e.title}" e os arquivos continuam no Telegram (dá para trazer de volta na aba Sincronizar).`);
+    this.log(`Dossier « ${baseOf(top)} » retiré de l’unité. Le canal « ${e.title} » et les fichiers restent dans Telegram (restauration possible dans l’onglet Synchroniser).`);
     return true;
   }
 
   _agendar() {
     clearTimeout(this._timer);
-    this._timer = setTimeout(() => this.processarPendentes().catch((x) => this.log('Pastas:', x.errorMessage || x.message)), 8000);
+    this._timer = setTimeout(() => this.processarPendentes().catch((x) => this.log('Dossiers:', x.errorMessage || x.message)), 8000);
   }
 
-  /** Cria canais das pastas novas e move para o canal certo os arquivos que mudaram de pasta. */
+  /** Crée les canaux des nouveaux dossiers et déplace vers le bon canal les fichiers qui ont changé de dossier. */
   async processarPendentes() {
     const lista = [...this.pendentes];
     this.pendentes.clear();
@@ -127,9 +127,9 @@ class Pastas {
     }
   }
 
-  /** Arquivos da pasta que estão em outro canal são encaminhados para o canal da pasta (sem reenviar). */
+  /** Les fichiers du dossier qui sont dans un autre canal sont transférés vers le canal du dossier (sans renvoi). */
   async realocar(top, ref) {
-    const grupos = new Map(); // origem -> [{node, i}]
+    const grupos = new Map(); // origine -> [{node, i}]
     const walk = (k) => {
       for (const ck of this.index.children.get(k) || []) {
         const n = this.index.nodes.get(ck);
@@ -151,7 +151,7 @@ class Pastas {
         const lote = itens.slice(a, a + 100);
         let novos;
         try { novos = await this.tg.encaminhar(de, lote.map((x) => x.n.parts[x.i].msgId), ref); }
-        catch (x) { this.log('Não consegui levar arquivos para o canal da pasta:', x.errorMessage || x.message); continue; }
+        catch (x) { this.log('Impossible de transférer les fichiers vers le canal du dossier :', x.errorMessage || x.message); continue; }
         const antigos = [];
         lote.forEach((x, j) => {
           if (!novos[j]) return;
@@ -164,11 +164,11 @@ class Pastas {
         await this.e.apagarOrfas(antigos);
       }
     }
-    if (movidos) this.log(`${movidos} arquivo(s) guardado(s) no canal da pasta ${top}.`);
+    if (movidos) this.log(`${movidos} fichier(s) gardé(s) dans le canal du dossier ${top}.`);
   }
 
-  // ---------- canais criados no celular ----------
-  /** Procura canais privados seus: novos viram pasta; renomeados renomeiam a pasta; apagados somem da unidade. */
+  // ---------- canaux créés depuis le téléphone ----------
+  /** Recherche les canaux privés vous appartenant : les nouveaux deviennent des dossiers, les renommés renomment le dossier, les supprimés disparaissent de l’unité. */
   async detectar() {
     const canais = await this.tg.meusCanais();
     const chats = this.index.meta.sync?.chats || {};
@@ -183,14 +183,14 @@ class Pastas {
           this.index.move(e.path, novo);
           delete this.mapa()[keyOf(e.path)];
           this.mapa()[keyOf(novo)] = e;
-          this.log(`Canal renomeado no Telegram: pasta ${e.path} agora é ${novo}.`);
+          this.log(`Canal renommé dans Telegram : le dossier ${e.path} devient ${novo}.`);
           e.path = novo;
         }
         e.title = c.title; e.at = Date.now();
         this.index.changed();
         continue;
       }
-      if (chats['c' + c.id] && chats['c' + c.id].on) continue; // já vem pela aba Sincronizar (\Telegram)
+      if (chats['c' + c.id] && chats['c' + c.id].on) continue; // déjà importé par l’onglet Synchroniser (\Telegram)
       let p = '/' + nomeSeguro(c.title, 'Canal');
       const existente = this.index.get(p);
       if (existente && existente.type !== 'dir') continue;
@@ -199,20 +199,20 @@ class Pastas {
       this.index.mkdirp(p, true);
       this.mapa()[keyOf(p)] = { path: this.index.get(p).path, title: c.title, ref: { type: 'channel', id: String(c.id), hash: String(c.hash) }, lastId: 0, at: Date.now() };
       this.index.changed();
-      this.log(`Canal privado "${c.title}" encontrado: virou a pasta ${p} na unidade.`);
+      this.log(`Canal privé « ${c.title} » trouvé : devenu le dossier ${p} dans l’unité.`);
     }
-    // canais apagados no Telegram
+    // canaux supprimés dans Telegram
     for (const e of Object.values(this.mapa())) {
       if (e.off || vistos.has(String(e.ref.id))) continue;
       if (await this.tg.canalExiste(e.ref)) continue;
       e.off = true; e.apagado = true; e.at = Date.now();
       if (this.index.get(e.path)) this.index.remove(e.path);
       this.index.changed();
-      this.log(`O canal "${e.title}" foi apagado no Telegram: a pasta ${e.path} saiu da unidade.`);
+      this.log(`Le canal « ${e.title} » a été supprimé dans Telegram : le dossier ${e.path} a quitté l’unité.`);
     }
   }
 
-  /** Traz para as pastas o que foi enviado direto nos canais (pelo celular, por exemplo). */
+  /** Importe dans les dossiers ce qui a été envoyé directement dans nos canaux (par le téléphone, par exemple). */
   async importar() {
     const conhecidas = new Set();
     for (const n of this.index.nodes.values()) if (n.type === 'file') for (const pt of n.parts || []) conhecidas.add(tag(pt));
@@ -226,10 +226,10 @@ class Pastas {
         maior = Math.max(maior, msg.id);
         if (!info || conhecidas.has(ck + ':' + msg.id)) continue;
         const legenda = String(msg.message || '');
-        let destino = `${e.path}/${nomeSeguro(info.name, 'arquivo_' + msg.id)}`;
-        if (legenda.startsWith('🔒 ')) continue; // arquivo cifrado enviado pela unidade: só o índice sabe o nome
+        let destino = `${e.path}/${nomeSeguro(info.name, 'fichier_' + msg.id)}`;
+        if (legenda.startsWith('🔒 ')) continue; // fichier chiffré envoyé par l’unité : seul l’index connaît son nom
         if (legenda.startsWith('📁 ')) {
-          // enviado pela unidade (talvez em outro PC): espera o índice de lá; depois recupera no caminho original
+          // envoyé par l’unité (peut-être depuis un autre PC) : attend son index puis récupère le chemin d’origine
           if (/\(parte \d+(\/\d+)?\)$/.test(legenda)) continue;
           if (Date.now() - msg.date * 1000 < ESPERA_LEGENDA) { menorAdiado = Math.min(menorAdiado, msg.id); continue; }
           const orig = norm(legenda.slice(2).trim());
@@ -250,12 +250,12 @@ class Pastas {
       }
       if (menorAdiado !== Infinity) maior = Math.max(e.lastId || 0, Math.min(maior, menorAdiado - 1));
       if (maior !== e.lastId) { e.lastId = maior; this.index.changed(); }
-      if (novos) this.log(`Canal "${e.title}": ${novos} arquivo(s) novo(s) na pasta ${e.path}.`);
+      if (novos) this.log(`Canal « ${e.title} » : ${novos} nouveau(x) fichier(s) dans le dossier ${e.path}.`);
     }
     return total;
   }
 
-  /** Arquivos apagados direto no canal (pelo celular) somem da pasta. */
+  /** Les fichiers supprimés directement dans le canal (depuis le téléphone) disparaissent du dossier. */
   async verificarApagados() {
     for (const e of Object.values(this.mapa())) {
       if (e.off) continue;
@@ -280,17 +280,17 @@ class Pastas {
         const restos = this.index.remove(p);
         await this.e.apagarOrfas(restos.filter((pt) => !(pt.chat && String(pt.chat.id) === String(e.ref.id))));
       }
-      if (sumiram.size) this.log(`Canal "${e.title}": ${sumiram.size} arquivo(s) apagado(s) no Telegram saíram da pasta.`);
+      if (sumiram.size) this.log(`Canal « ${e.title} » : ${sumiram.size} fichier(s) supprimé(s) dans Telegram ont quitté le dossier.`);
     }
   }
 
-  /** Traz de volta uma pasta que foi tirada da unidade. */
+  /** Restaure un dossier qui a été retiré de l’unité. */
   reativar(chave) {
     const e = this.mapa()[chave];
-    if (!e) throw new Error('Pasta não encontrada.');
-    if (e.apagado) throw new Error('Esse canal foi apagado no Telegram.');
+    if (!e) throw new Error('Dossier introuvable.');
+    if (e.apagado) throw new Error('Ce canal a été supprimé dans Telegram.');
     let p = e.path;
-    if (this.index.get(p) && this.entrada(p) !== e) throw new Error(`Já existe outra pasta ${p}. Renomeie ela primeiro.`);
+    if (this.index.get(p) && this.entrada(p) !== e) throw new Error(`Un autre dossier existe déjà à ${p}. Renommez-le d’abord.`);
     e.off = false; e.lastId = 0; e.at = Date.now();
     this.index.mkdirp(p, true);
     this.index.changed();
@@ -302,7 +302,7 @@ class Pastas {
       let arquivos = 0;
       if (!e.off) for (const n of this.index.nodes.values()) if (n.type === 'file' && keyOf(n.path).startsWith(k + '/')) arquivos++;
       return { chave: k, path: e.path, title: e.title, off: !!e.off, apagado: !!e.apagado, arquivos };
-    }).sort((a, b) => a.path.localeCompare(b.path, 'pt-BR'));
+    }).sort((a, b) => a.path.localeCompare(b.path, 'fr-FR'));
   }
 }
 

@@ -1,5 +1,5 @@
 'use strict';
-// Envio direto (sem arquivo temporário) e criptografia opcional, com o Telegram simulado no nível do protocolo.
+// Envoi direct (sans fichier temporaire) et chiffrement facultatif, avec Telegram simulé au niveau du protocole.
 const assert = require('assert');
 const os = require('os');
 const path = require('path');
@@ -17,9 +17,9 @@ const MB = 1024 * 1024;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sha = (b) => crypto.createHash('sha1').update(b).digest('hex');
 
-/** Telegram falso: guarda os pedaços recebidos (SaveFilePart/SaveBigFilePart) e monta o arquivo no sendFile. */
+/** Faux Telegram : garde les blocs reçus (SaveFilePart/SaveBigFilePart) et assemble le fichier dans sendFile. */
 function telegramFalso(tg) {
-  const arquivos = new Map(); // fileId -> Map(parte -> bytes)
+  const arquivos = new Map(); // fileId -> Map(partie -> octets)
   const totais = new Map();
   const msgs = new Map();
   let n = 1, simult = 0;
@@ -42,8 +42,8 @@ function telegramFalso(tg) {
   tg.client.sendFile = async (peer, o) => {
     const f = o.file, k = f.id.toString();
     const partes = arquivos.get(k);
-    assert.strictEqual(partes.size, f.parts, 'número de partes confere');
-    if (f instanceof Api.InputFileBig) assert.strictEqual(totais.get(k), f.parts, 'o último pedaço grande leva o total certo');
+    assert.strictEqual(partes.size, f.parts, 'le nombre de parties correspond');
+    if (f instanceof Api.InputFileBig) assert.strictEqual(totais.get(k), f.parts, 'le dernier gros bloc porte le bon total');
     const dados = Buffer.concat([...Array(f.parts).keys()].map((i) => partes.get(i)));
     const id = n++;
     msgs.set(id, { id, dados, nome: o.attributes[0].fileName, legenda: o.caption, grande: f instanceof Api.InputFileBig });
@@ -73,22 +73,22 @@ function get(port, p, range) {
 }
 
 (async () => {
-  // ---------- cofre da chave ----------
+  // ---------- coffre de la clé ----------
   const { chave, cofre } = cifra.criarCofre('senha-secreta');
   assert.ok(cifra.abrirCofre(cofre, 'senha-secreta').equals(chave));
-  assert.throws(() => cifra.abrirCofre(cofre, 'errada'), /incorreta/);
-  assert.throws(() => cifra.criarCofre('123'), /6 caracteres/);
+  assert.throws(() => cifra.abrirCofre(cofre, 'errada'), /incorrect/);
+  assert.throws(() => cifra.criarCofre('123'), /6 caractères/);
   const cofre2 = cifra.embrulhar(chave, 'nova-senha-123');
   assert.ok(cifra.abrirCofre(cofre2, 'nova-senha-123').equals(chave) && cofre2.id === cofre.id);
-  assert.ok(!JSON.stringify(cofre).includes(chave.toString('base64')), 'a chave não vai aberta no índice');
-  // CTR: decifrar a partir de qualquer byte
+  assert.ok(!JSON.stringify(cofre).includes(chave.toString('base64')), 'la clé n’est pas en clair dans l’index');
+  // CTR : déchiffrer à partir de n’importe quel octet
   const claro = crypto.randomBytes(3 * MB + 77);
   const c = cifra.novoCifrador(chave);
   const cif = Buffer.concat([c.cifrar(claro.subarray(0, 1000)), c.cifrar(claro.subarray(1000))]);
-  for (const o of [0, 5, 16, 1000, MB, MB + 3, 3 * MB + 70]) assert.ok(cifra.aplicarCTR(chave, c.iv, o, cif.subarray(o, o + 5000)).equals(claro.subarray(o, o + 5000)), 'CTR no byte ' + o);
-  console.log('OK: cofre com senha (certa/errada/troca) e CTR em qualquer posição');
+  for (const o of [0, 5, 16, 1000, MB, MB + 3, 3 * MB + 70]) assert.ok(cifra.aplicarCTR(chave, c.iv, o, cif.subarray(o, o + 5000)).equals(claro.subarray(o, o + 5000)), 'CTR à l’octet ' + o);
+  console.log('OK : coffre avec mot de passe (bon/mauvais/changé) et CTR à n’importe quelle position');
 
-  // ---------- envio direto pelo servidor da unidade ----------
+  // ---------- envoi direct par le serveur de l’unité ----------
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tdenvio-'));
   const tg = new TelegramStorage({ apiId: 1, apiHash: 'a'.repeat(32), session: '' });
   const reg = telegramFalso(tg);
@@ -98,23 +98,23 @@ function get(port, p, range) {
   const port = await server.listen(0);
 
   const pequeno = crypto.randomBytes(700 * 1024 + 5);
-  assert.strictEqual(await put(port, '/pequeno.bin', pequeno), 201);
-  let n = index.get('/pequeno.bin');
+  assert.strictEqual(await put(port, '/petit.bin', pequeno), 201);
+  let n = index.get('/petit.bin');
   let m = reg.msgs.get(n.parts[0].msgId);
-  assert.ok(m.dados.equals(pequeno) && !m.grande && m.nome === 'pequeno.bin' && m.legenda === '📁 /pequeno.bin');
-  console.log('OK: arquivo pequeno (envio simples)');
+  assert.ok(m.dados.equals(pequeno) && !m.grande && m.nome === 'petit.bin' && m.legenda === '📁 /petit.bin');
+  console.log('OK : petit fichier (envoi simple)');
 
   reg.chamadas.length = 0; reg.maxSimult = 0;
   const grande = crypto.randomBytes(23 * MB + 12345);
-  assert.strictEqual(await put(port, '/grande.bin', grande), 201);
-  n = index.get('/grande.bin');
+  assert.strictEqual(await put(port, '/grand.bin', grande), 201);
+  n = index.get('/grand.bin');
   m = reg.msgs.get(n.parts[0].msgId);
-  assert.ok(m.dados.equals(grande) && m.grande, 'arquivo grande chegou igual');
-  assert.ok(reg.chamadas.every((x) => x.total === Math.ceil(grande.length / (512 * 1024))), 'com tamanho conhecido o total vai certo desde o 1º pedaço');
-  assert.ok(reg.maxSimult > 1 && reg.maxSimult <= 6, 'pedaços em paralelo: ' + reg.maxSimult);
-  const r1 = await get(port, '/grande.bin', 'bytes=5000000-5100000');
+  assert.ok(m.dados.equals(grande) && m.grande, 'grand fichier arrivé identique');
+  assert.ok(reg.chamadas.every((x) => x.total === Math.ceil(grande.length / (512 * 1024))), 'avec taille connue, le total est bon dès le 1er bloc');
+  assert.ok(reg.maxSimult > 1 && reg.maxSimult <= 6, 'blocs en parallèle : ' + reg.maxSimult);
+  const r1 = await get(port, '/grand.bin', 'bytes=5000000-5100000');
   assert.ok(r1.status === 206 && r1.body.equals(grande.subarray(5000000, 5100001)));
-  console.log(`OK: arquivo grande em fluxo (${reg.chamadas.length} pedaços, até ${reg.maxSimult} ao mesmo tempo) e leitura de trecho`);
+  console.log(`OK : grand fichier en flux (${reg.chamadas.length} blocs, jusqu’à ${reg.maxSimult} en même temps) et lecture de bloc`);
 
   reg.chamadas.length = 0;
   const semTam = crypto.randomBytes(12 * MB + 999);
@@ -123,62 +123,62 @@ function get(port, p, range) {
   m = reg.msgs.get(n.parts[0].msgId);
   assert.ok(m.dados.equals(semTam) && m.grande && n.size === semTam.length);
   const ult = reg.chamadas[reg.chamadas.length - 1];
-  assert.ok(reg.chamadas.slice(0, -1).every((x) => x.total === -1) && ult.total === reg.chamadas.length, 'sem tamanho: -1 até o último pedaço, que leva o total');
+  assert.ok(reg.chamadas.slice(0, -1).every((x) => x.total === -1) && ult.total === reg.chamadas.length, 'sans taille : -1 jusqu’au dernier bloc, qui porte le total');
   const semTamPeq = crypto.randomBytes(3 * MB);
   assert.strictEqual(await put(port, '/sem-tamanho-peq.bin', semTamPeq, true), 201);
   assert.ok(reg.msgs.get(index.get('/sem-tamanho-peq.bin').parts[0].msgId).dados.equals(semTamPeq));
-  console.log('OK: envio sem tamanho informado (chunked), grande e pequeno');
+  console.log('OK : envoi sans taille connue (chunked), grand et petit');
 
-  // ---------- criptografia ligada ----------
+  // ---------- chiffrement activé ----------
   chaveAtiva = chave; tg.chave = chave;
-  const segredo = Buffer.concat([Buffer.from('MZ segredo '), crypto.randomBytes(14 * MB)]);
-  assert.strictEqual(await put(port, '/Pasta/segredo.pdf', segredo), 409); // pasta pai não existe
-  index.mkdir('/Pasta');
-  assert.strictEqual(await put(port, '/Pasta/segredo.pdf', segredo), 201);
-  n = index.get('/Pasta/segredo.pdf');
+  const segredo = Buffer.concat([Buffer.from('MZ secret '), crypto.randomBytes(14 * MB)]);
+  assert.strictEqual(await put(port, '/Dossier/secret.pdf', segredo), 409); // le dossier parent n’existe pas
+  index.mkdir('/Dossier');
+  assert.strictEqual(await put(port, '/Dossier/secret.pdf', segredo), 201);
+  n = index.get('/Dossier/secret.pdf');
   m = reg.msgs.get(n.parts[0].msgId);
-  assert.ok(n.parts[0].cx, 'parte marcada como cifrada');
-  assert.ok(!m.dados.equals(segredo) && !m.dados.includes(Buffer.from('segredo')), 'o Telegram recebeu bytes embaralhados');
-  assert.ok(/^[0-9a-f]{16}\.tdc$/.test(m.nome) && !m.legenda.includes('segredo') && m.legenda.startsWith('🔒'), 'nome e legenda no Telegram não revelam o arquivo');
-  let r = await get(port, '/Pasta/segredo.pdf');
-  assert.ok(r.status === 200 && r.body.equals(segredo), 'abre normal pela unidade');
-  r = await get(port, '/Pasta/segredo.pdf', 'bytes=7340039-7400000');
-  assert.ok(r.status === 206 && r.body.equals(segredo.subarray(7340039, 7400001)), 'trecho do meio decifrado');
+  assert.ok(n.parts[0].cx, 'partie marquée comme chiffrée');
+  assert.ok(!m.dados.equals(segredo) && !m.dados.includes(Buffer.from('secret')), 'Telegram a reçu des octets brouillés');
+  assert.ok(/^[0-9a-f]{16}\.tdc$/.test(m.nome) && !m.legenda.includes('secret') && m.legenda.startsWith('🔒'), 'le nom et la légende dans Telegram ne révèlent pas le fichier');
+  let r = await get(port, '/Dossier/secret.pdf');
+  assert.ok(r.status === 200 && r.body.equals(segredo), 's’ouvre normalement par l’unité');
+  r = await get(port, '/Dossier/secret.pdf', 'bytes=7340039-7400000');
+  assert.ok(r.status === 206 && r.body.equals(segredo.subarray(7340039, 7400001)), 'bloc du milieu déchiffré');
   tg.chave = null;
-  r = await get(port, '/Pasta/segredo.pdf');
-  assert.strictEqual(r.status, 403, 'sem a senha neste PC: não abre');
+  r = await get(port, '/Dossier/secret.pdf');
+  assert.strictEqual(r.status, 403, 'sans mot de passe sur ce PC : ne s’ouvre pas');
   tg.chave = chave;
   chaveAtiva = null;
-  console.log('OK: criptografia: Telegram só vê bytes embaralhados e nome aleatório; a unidade abre normal; sem senha não abre');
+  console.log('OK : chiffrement : Telegram ne voit que des octets brouillés et un nom aléatoire ; l’unité ouvre normalement ; sans mot de passe, ne s’ouvre pas');
 
-  // ---------- cofre viaja entre computadores (troca de senha mais nova vence) ----------
+  // ---------- le coffre voyage entre ordinateurs (le changement de mot de passe le plus récent gagne) ----------
   const base = { nodes: [], meta: { cifra: cofre } };
   const local = { nodes: [], meta: { cifra: cofre } };
   const remoto = { nodes: [], meta: { cifra: { ...cofre2, at: cofre.at + 1000 } } };
   assert.strictEqual(mesclarIndices(base, local, remoto).json.meta.cifra.at, cofre.at + 1000);
-  assert.strictEqual(mesclarIndices(null, { nodes: [], meta: {} }, remoto).json.meta.cifra.id, cofre.id, 'PC novo recebe o cofre');
-  console.log('OK: o cofre da chave vai junto no índice para os outros computadores');
+  assert.strictEqual(mesclarIndices(null, { nodes: [], meta: {} }, remoto).json.meta.cifra.id, cofre.id, 'le nouveau PC reçoit le coffre');
+  console.log('OK : le coffre de la clé voyage dans l’index pour les autres ordinateurs');
 
   await server.close();
-  assert.ok(!fs.existsSync(path.join(tmp, 'temp')), 'nada de pasta temporária');
+  assert.ok(!fs.existsSync(path.join(tmp, 'temp')), 'aucun dossier temporaire');
 
-  // ---------- limpeza do cache antigo do rclone (versões anteriores enchiam o C:) ----------
+  // ---------- nettoyage de l’ancien cache de rclone (les versions précédentes remplissaient le C:) ----------
   const { limparCacheAntigo } = require('../src/mount');
   const cd = path.join(tmp, 'cache');
   const criar = (pasta, dirty) => {
     fs.mkdirSync(path.join(cd, 'vfs', pasta, 'Fotos'), { recursive: true });
     fs.mkdirSync(path.join(cd, 'vfsMeta', pasta, 'Fotos'), { recursive: true });
-    fs.writeFileSync(path.join(cd, 'vfs', pasta, 'Fotos', 'a.jpg'), Buffer.alloc(300000));
-    fs.writeFileSync(path.join(cd, 'vfsMeta', pasta, 'Fotos', 'a.jpg'), JSON.stringify({ Size: 300000, Dirty: dirty }, null, '\t'));
+    fs.writeFileSync(path.join(cd, 'vfs', pasta, 'Fotos', 'la.jpg'), Buffer.alloc(300000));
+    fs.writeFileSync(path.join(cd, 'vfsMeta', pasta, 'Fotos', 'la.jpg'), JSON.stringify({ Size: 300000, Dirty: dirty }, null, '\t'));
   };
   criar('：webdav{AAA}', false); criar('：webdav{BBB}', false); criar('：webdav{PEND}', true);
   const lr = await limparCacheAntigo(cd, null);
   assert.deepStrictEqual([lr.apagados, lr.mantidas, lr.bytes], [2, 1, 600000]);
-  assert.deepStrictEqual(fs.readdirSync(path.join(cd, 'vfs')), ['：webdav{PEND}'], 'só fica a pasta com envio pendente');
-  criar('：webdav{ATUAL}', false);
-  await limparCacheAntigo(cd, '：webdav{ATUAL}');
-  assert.ok(fs.existsSync(path.join(cd, 'vfs', '：webdav{ATUAL}')), 'a pasta da montagem atual fica');
-  console.log('OK: cache antigo do rclone é apagado (menos envios pendentes e a montagem atual)');
-  console.log('\nTODOS OS TESTES PASSARAM');
+  assert.deepStrictEqual(fs.readdirSync(path.join(cd, 'vfs')), ['：webdav{PEND}'], 'il ne reste que le dossier avec un envoi en attente');
+  criar('：webdav{ACTUELLE}', false);
+  await limparCacheAntigo(cd, '：webdav{ACTUELLE}');
+  assert.ok(fs.existsSync(path.join(cd, 'vfs', '：webdav{ACTUELLE}')), 'le dossier du montage actuel reste');
+  console.log('OK : l’ancien cache de rclone est supprimé (sauf les envois en attente et le montage actuel)');
+  console.log('\nTOUS LES TESTS SONT PASSÉS');
   process.exit(0);
-})().catch((e) => { console.error('FALHOU:', e); process.exit(1); });
+})().catch((e) => { console.error('ÉCHEC :', e); process.exit(1); });

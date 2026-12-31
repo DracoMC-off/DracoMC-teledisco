@@ -1,14 +1,14 @@
 'use strict';
-// Servidor WebDAV local (127.0.0.1) que expõe o índice + Telegram como sistema de arquivos.
-// O rclone (com WinFsp) monta este servidor como letra de unidade no Windows.
+// Serveur WebDAV local (127.0.0.1) qui expose l’index + Telegram comme système de fichiers.
+// rclone (avec WinFsp) monte ce serveur comme lettre de lecteur dans Windows.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { norm, parentOf, baseOf, tagParte: tagMsg } = require('./index-store');
 
-const PART_SIZE = 1900 * 1024 * 1024; // abaixo do limite de 2 GB por arquivo do Telegram
-const FAKE_TOTAL = 1024 ** 5; // 1 PB: o Windows mostra a unidade como "infinita"
+const PART_SIZE = 1900 * 1024 * 1024; // sous la limite de 2 Go par fichier Telegram
+const FAKE_TOTAL = 1024 ** 5; // 1 Po : Windows affiche l’unité comme « infinie »
 
 const esc = (s) => String(s).replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
 const hrefOf = (p, isDir) => {
@@ -22,28 +22,30 @@ const tagParte = (x) => (x.chat ? `${x.chat.type[0]}${x.chat.id || ''}.${x.msgId
 
 class DriveServer {
   /**
-   * @param {object} o
-   * @param {import('./index-store').IndexStore} o.index
-   * @param {object} o.storage  backend com uploadFile/readRange/deleteMessages
-   * @param {string} [o.tmpDir] (não usado: o envio é direto, sem arquivo temporário)
-   * @param {string} [o.token]  token Bearer exigido (rclone envia)
+   * @param {object} le
+   * @param {import('./index-store').IndexStore} le.index
+   * @param {object} le.storage  backend avec uploadFile/readRange/deleteMessages
+   * @param {string} [le.tmpDir] (non utilisé : l’envoi est direct, sans fichier temporaire)
+   * @param {string} [le.token]  jeton Bearer exigé (envoyé par rclone)
    */
   constructor({ index, storage, tmpDir, token, log, onActivity, ganchos }) {
     this.index = index;
-    this.ganchos = ganchos || {}; // canalPara, aoCriarPasta, aoMover, antesDeApagar (pastas = canais)
+    this.ganchos = ganchos || {}; // canalPara, aoCriarPasta, aoMover, antesDeApagar (dossiers = canaux)
     this.storage = storage;
     this.token = token || null;
+    // Le mode natif (net use) ne sait pas envoyer de jeton Bearer : dans ce mode seulement, on accepte les requêtes locales sans jeton.
+    this.aceitarSemToken = false;
     this.log = log || (() => {});
     this.onActivity = onActivity || (() => {});
     this.server = null;
     this.port = 0;
-    this.carenciaApagar = 2 * 60 * 1000; // versão antiga de um arquivo substituído: apaga depois de 2 min
+    this.carenciaApagar = 2 * 60 * 1000; // ancienne version d’un fichier remplacé : supprime après 2 min
     this.active = new Map(); // id -> {type, name, done, total}
   }
 
   listen(port = 0) {
     return new Promise((resolve, reject) => {
-      this.server = http.createServer((req, res) => this._handle(req, res).catch((e) => this._fail(res, e)));
+      this.server = http.createServer((req, res) => this._handle(req, res).catch((et) => this._fail(res, et)));
       this.server.requestTimeout = 0;
       this.server.headersTimeout = 60000;
       this.server.keepAliveTimeout = 30000;
@@ -54,12 +56,12 @@ class DriveServer {
 
   close() { return new Promise((r) => (this.server ? this.server.close(() => r()) : r())); }
 
-  _fail(res, e) {
+  _fail(res, et) {
     const map = { ENOENT: 404, EEXIST: 412, EISDIR: 405, ENOTDIR: 409, EPERM: 403, EACCES: 403, EINVAL: 400 };
-    const code = map[e.code] || 500;
-    if (code === 500) this.log('Erro:', e.stack || e.message);
+    const code = map[et.code] || 500;
+    if (code === 500) this.log('Erreur :', et.stack || et.message);
     if (!res.headersSent) { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8' }); }
-    res.end(String(e.message || e));
+    res.end(String(et.message || et));
   }
 
   _track(type, name, total) {
@@ -79,7 +81,7 @@ class DriveServer {
   }
 
   async _handle(req, res) {
-    if (this.token) {
+    if (this.token && !this.aceitarSemToken) {
       const auth = req.headers.authorization || '';
       if (auth !== `Bearer ${this.token}`) { res.writeHead(401, { 'WWW-Authenticate': 'Bearer' }); return res.end(); }
     }
@@ -148,7 +150,7 @@ class DriveServer {
     const body = await this._readBody(req);
     const node = this.index.get(p);
     if (!node) { res.writeHead(404); return res.end(); }
-    // Aceita (e ignora) propriedades do Windows, respondendo OK para cada uma
+    // Accepte (et ignore) les propriétés Windows, en répondant OK pour chacune
     const names = [...body.matchAll(/<(?:[\w-]+:)?(Win32\w+|getlastmodified|[\w-]+)\s*(?:xmlns[^>]*)?>/g)].map((m) => m[1]).filter((n) => !['propertyupdate', 'set', 'prop', 'remove'].includes(n));
     const props = [...new Set(names)].map((n) => `<Z:${n} xmlns:Z="urn:schemas-microsoft-com:"/>`).join('');
     res.writeHead(207, { 'Content-Type': 'application/xml; charset=utf-8' });
@@ -176,8 +178,8 @@ class DriveServer {
       }
     }
     if ((node.parts || []).some((x) => x.cx) && this.ganchos.podeAbrirCifrado && !this.ganchos.podeAbrirCifrado()) {
-      this.log('Arquivo cifrado sem a senha neste PC:', node.path, '(digite a senha em Opções > Criptografia)');
-      res.writeHead(403); return res.end('Arquivo cifrado: falta a senha de criptografia neste PC');
+      this.log('Fichier chiffré sans mot de passe sur ce PC :', node.path, '(saisissez le mot de passe dans Options > Chiffrement)');
+      res.writeHead(403); return res.end('Fichier chiffré : mot de passe de chiffrement manquant sur ce PC');
     }
     const ext = path.extname(node.path).toLowerCase();
     const headers = {
@@ -213,7 +215,7 @@ class DriveServer {
       }
       res.end();
     } catch (e) {
-      this.log('Falha ao ler', node.path, e.message);
+      this.log('Échec de la lecture', node.path, e.message);
       res.destroy(e);
     } finally { this._untrack(t); }
   }
@@ -221,12 +223,12 @@ class DriveServer {
   async _put(req, res, p) {
     if (p === '/') { res.writeHead(405); return res.end(); }
     const parent = this.index.get(parentOf(p));
-    if (!parent || parent.type !== 'dir') { await this._readBody(req); res.writeHead(409); return res.end('Pasta pai não existe'); }
+    if (!parent || parent.type !== 'dir') { await this._readBody(req); res.writeHead(409); return res.end('Le dossier parent n’existe pas'); }
     const existing = this.index.get(p);
     if (existing && existing.type === 'dir') { await this._readBody(req); res.writeHead(405); return res.end(); }
 
-    // Envio direto: o que chega da unidade vai na hora para o Telegram, sem passar por arquivo no disco.
-    // Arquivos acima de 1,9 GB viram várias mensagens (limite de 2 GB por arquivo do Telegram).
+    // Envoi direct : ce qui arrive de l’unité part immédiatement vers Telegram, sans passer par un fichier sur le disque.
+    // Les fichiers de plus de 1,9 Go deviennent plusieurs messages (limite de 2 Go par fichier Telegram).
     const name = baseOf(p);
     const cl = req.headers['content-length'];
     const total = cl !== undefined && /^\d+$/.test(cl) ? Number(cl) : null;
@@ -241,13 +243,13 @@ class DriveServer {
         const i = parts.length;
         const tam = total !== null ? Math.min(PART_SIZE, total - i * PART_SIZE) : null;
         const multi = nPartes === null ? null : nPartes > 1;
-        const nomeTg = chave ? `${crypto.randomBytes(8).toString('hex')}.tdc` : (multi || (multi === null && i > 0) ? `${name}.parte${String(i + 1).padStart(3, '0')}` : name);
+        const nomeTg = chave ? `${crypto.randomBytes(8).toString('hex')}.tdc` : (multi || (multi === null && i > 0) ? `${name}.partie${String(i + 1).padStart(3, '0')}` : name);
         envio = this.storage.novoEnvio({ nome: nomeTg, tamanho: tam, ref, cifrar: chave, onProgress: (n) => { t.done = enviadoAntes + n; if (Date.now() - (t.aviso || 0) > 1000) { t.aviso = Date.now(); this.onActivity(); } } });
         noEnvio = 0;
       };
       const fechar = async () => {
         const i = parts.length;
-        const caption = chave ? '🔒 Xerife TeleDisco (arquivo cifrado)' : `📁 ${p}${nPartes > 1 || (nPartes === null && i > 0) ? ` (parte ${i + 1}${nPartes ? '/' + nPartes : ''})` : ''}`;
+        const caption = chave ? '🔒 DracoMC TeleDisco (fichier chiffré)' : `📁 ${p}${nPartes > 1 || (nPartes === null && i > 0) ? ` (parte ${i + 1}${nPartes ? '/' + nPartes : ''})` : ''}`;
         const r = await envio.concluir(caption);
         enviadoAntes += r.size;
         const x = ref ? { msgId: r.msgId, size: r.size, chat: ref, dono: true } : { msgId: r.msgId, size: r.size };
@@ -267,38 +269,38 @@ class DriveServer {
           if (noEnvio >= PART_SIZE) await fechar();
         }
       }
-      if (fim || req.aborted) throw new Error('Envio cancelado');
+      if (fim || req.aborted) throw new Error('Envoi annulé');
       if (envio && noEnvio > 0) await fechar();
       const recebido = parts.reduce((a, x) => a + x.size, 0);
-      if (total !== null && recebido !== total) throw new Error(`Envio incompleto (${recebido} de ${total} bytes)`);
+      if (total !== null && recebido !== total) throw new Error(`Envoi incomplet (${recebido} de ${total} octets)`);
     } catch (e) {
       if (envio) envio.cancelar();
-      // desfaz o que já subiu
+      // annule ce qui a déjà été envoyé
       if (parts.length) this.storage.deleteMessages(parts.map((x) => x.msgId), ref).catch(() => {});
       this._untrack(t);
       throw e;
     }
     this._untrack(t);
 
-    // grava no índice e apaga a versão antiga (se ninguém mais usa)
+    // enregistre dans l’index et supprime l’ancienne version (si plus personne ne l’utilise)
     const size = parts.reduce((a, x) => a + x.size, 0);
     const old = this.index.putFile(p, { size, parts });
     const seg = Math.max((Date.now() - t.started) / 1000, 0.1);
-    this.log(`Enviado ao Telegram: ${p} (${(size / 1048576).toFixed(1).replace('.', ',')} MB em ${Math.round(seg)} s${chave ? ', cifrado' : ''})`);
+    this.log(`Envoyé dans Telegram : ${p} (${(size / 1048576).toFixed(1).replace('.', ',')} Mo en ${Math.round(seg)} s${chave ? ', chiffré' : ''})`);
     await this._deleteOrphans(old, this.carenciaApagar);
     res.writeHead(existing ? 204 : 201);
     res.end();
   }
 
   /**
-   * Apaga do Telegram as mensagens que nenhum arquivo usa mais. Com 'carencia' (ms), espera antes:
-   * se alguém ainda está lendo a versão antiga (ou dois envios do mesmo arquivo se cruzaram), nada quebra.
+   * Supprime de Telegram les messages qu’aucun fichier n’utilise plus. Avec 'carencia' (ms), attend avant :
+   * si quelqu’un lit encore l’ancienne version (ou si deux envois du même fichier se croisent), rien ne casse.
    */
   async _deleteOrphans(parts, carencia) {
     if (!parts || !parts.length) return;
     if (carencia) { const t = setTimeout(() => this._deleteOrphans(parts).catch(() => {}), carencia); if (t.unref) t.unref(); return; }
     const used = this.index.usedTags();
-    // apaga só mensagens dos canais do TeleDisco (principal e pastas); conversas importadas nunca são apagadas
+    // supprime seulement les messages des canaux TeleDisco (principal et dossiers) ; les conversations importées ne sont jamais supprimées
     const grupos = new Map();
     for (const x of parts) {
       if (x.chat && !x.dono) continue;
@@ -308,7 +310,7 @@ class DriveServer {
       grupos.get(k).add(x.msgId);
     }
     for (const [k, ids] of grupos) {
-      try { await this.storage.deleteMessages([...ids], k ? JSON.parse(k) : null); } catch (e) { this.log('Não consegui apagar mensagens antigas', e.message); }
+      try { await this.storage.deleteMessages([...ids], k ? JSON.parse(k) : null); } catch (e) { this.log('Impossible de supprimer les anciens messages :', e.message); }
     }
   }
 
@@ -333,7 +335,7 @@ class DriveServer {
 
   async _moveCopy(req, res, p) {
     const destHeader = req.headers.destination;
-    if (!destHeader) { res.writeHead(400); return res.end('Sem Destination'); }
+    if (!destHeader) { res.writeHead(400); return res.end('Sans Destination'); }
     let dest;
     try { dest = norm(decodeURIComponent(new URL(destHeader, 'http://x').pathname)); } catch { res.writeHead(400); return res.end(); }
     const overwrite = (req.headers.overwrite || 'T').toUpperCase() !== 'F';
@@ -349,7 +351,7 @@ class DriveServer {
     await this._readBody(req);
     const token = 'opaquelocktoken:' + crypto.randomUUID();
     if (!this.index.get(p)) {
-      // Windows cria arquivo vazio com LOCK antes do PUT
+      // Windows crée un fichier vide avec LOCK avant le PUT
       const parent = this.index.get(parentOf(p));
       if (parent && parent.type === 'dir') this.index.putFile(p, { size: 0, parts: [] });
     }

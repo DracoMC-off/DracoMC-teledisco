@@ -1,11 +1,11 @@
 'use strict';
-// Pré-carregador de ícones e miniaturas.
-// O que deixa a pasta lenta não é a lista de arquivos (essa é instantânea): é o Windows abrindo cada
-// arquivo para desenhar a miniatura (fotos, vídeos, PDF, Office) ou tirar o ícone de dentro do .exe.
-// Aqui um processo separado, em prioridade baixa, pede ao próprio Windows para gerar essas miniaturas
-// e ícones de toda a unidade, um arquivo por vez. Ele guarda no cache dele (thumbcache/iconcache), que
-// sobrevive a reinícios — então, ao abrir a pasta, os ícones já aparecem prontos.
-// IMPORTANTE: roda em outro processo (powershell) porque este processo serve a unidade.
+// Préchargeur d’icônes et de miniatures.
+// Ce qui ralentit un dossier n’est pas la liste des fichiers (elle est instantanée) : c’est Windows qui ouvre chaque
+// fichier pour dessiner la miniature (photos, vidéos, PDF, Office) ou extraire l’icône du .exe.
+// Ici, un processus séparé, en priorité basse, demande à Windows lui-même de générer ces miniatures
+// et icônes de toute l’unité, un fichier à la fois. Il est gardé dans son cache (thumbcache/iconcache), qui
+// survit aux redémarrages — ainsi, à l’ouverture d’un dossier, les icônes apparaissent déjà prêtes.
+// IMPORTANT : fonctionne dans un autre processus (PowerShell), car ce processus sert l’unité.
 const { spawn } = require('child_process');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -14,10 +14,10 @@ const os = require('os');
 
 const EXT = /\.(jpe?g|png|gif|webp|bmp|heic|tiff?|mp4|mkv|mov|avi|wmv|webm|m4v|3gp|mp3|m4a|flac|wma|pdf|docx|xlsx|pptx|exe|epub|psd|svg)$/i;
 const LOTE = 40;
-const SEM_RESPOSTA = 3 * 60 * 1000; // arquivo travado: pula
-const VALIDADE = 30 * 24 * 3600 * 1000; // refaz depois de 30 dias (o Windows pode ter limpado o cache dele)
+const SEM_RESPOSTA = 3 * 60 * 1000; // fichier bloqué : passe au suivant
+const VALIDADE = 30 * 24 * 3600 * 1000; // refait après 30 jours (Windows a pu nettoyer son cache)
 
-// Só ASCII (o PowerShell 5.1 lê .ps1 sem BOM como ANSI).
+// Uniquement ASCII (PowerShell 5.1 lit un .ps1 sans BOM comme de l’ANSI).
 const SCRIPT = String.raw`param([string]$Lista)
 $ErrorActionPreference = 'Continue'
 Add-Type -TypeDefinition @"
@@ -29,24 +29,24 @@ public static class XtdMini {
   [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
   static extern void SHCreateItemFromParsingName(string path, IntPtr pbc, [MarshalAs(UnmanagedType.LPStruct)] Guid riid, [MarshalAs(UnmanagedType.Interface)] out object ppv);
   [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr h);
-  static int Um(IShellItemImageFactory f, int tam, int flags) {
+  static int Un(IShellItemImageFactory f, int tam, int flags) {
     IntPtr h; SIZE s = new SIZE(); s.cx = tam; s.cy = tam;
     int hr = f.GetImage(s, flags, out h);
     if (hr == 0 && h != IntPtr.Zero) DeleteObject(h);
     return hr;
   }
   public static int Gerar(string p) {
-    object o = null;
+    object le = null;
     try {
-      SHCreateItemFromParsingName(p, IntPtr.Zero, new Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), out o);
-      IShellItemImageFactory f = (IShellItemImageFactory)o;
-      if (Um(f, 256, 0x18) == 0 && Um(f, 96, 0x18) == 0) return 1;
-      int hr = Um(f, 256, 0);
-      Um(f, 96, 0);
-      Um(f, 32, 0);
+      SHCreateItemFromParsingName(p, IntPtr.Zero, new Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), out le);
+      IShellItemImageFactory f = (IShellItemImageFactory)le;
+      if (Un(f, 256, 0x18) == 0 && Un(f, 96, 0x18) == 0) return 1;
+      int hr = Un(f, 256, 0);
+      Un(f, 96, 0);
+      Un(f, 32, 0);
       return hr == 0 ? 2 : hr;
-    } catch (Exception e) { return Marshal.GetHRForException(e); }
-    finally { if (o != null) Marshal.ReleaseComObject(o); }
+    } catch (Exception et) { return Marshal.GetHRForException(et); }
+    finally { if (le != null) Marshal.ReleaseComObject(le); }
   }
 }
 "@
@@ -58,17 +58,17 @@ for ($i = 0; $i -lt $arqs.Length; $i++) {
   [Console]::Out.WriteLine("R $i $r")
   [Console]::Out.Flush()
 }
-[Console]::Out.WriteLine("FIM")
+[Console]::Out.WriteLine("FIN")
 `;
 
 const chave = (n) => `${n.path}|${n.mtime}|${n.size}`;
 
 class Miniaturas {
   /**
-   * @param {object} o
-   * @param {string} o.dir     pasta de dados
-   * @param {object} o.index   IndexStore
-   * @param {()=>string|null} o.letra  letra montada (null = parar)
+   * @param {object} le
+   * @param {string} le.dir     dossier de données
+   * @param {object} le.index   IndexStore
+   * @param {()=>string|null} le.lettre  lettre montée (null = arrêter)
    */
   constructor({ dir, index, letra, log, onChange, powershell }) {
     this.dir = dir;
@@ -92,7 +92,7 @@ class Miniaturas {
     this.ativo = true;
     clearTimeout(this._t1);
     this._t1 = setTimeout(() => this._ciclo(), atraso);
-    this._t = setInterval(() => this._ciclo(), 10 * 60 * 1000); // arquivos novos
+    this._t = setInterval(() => this._ciclo(), 10 * 60 * 1000); // fichiers nouveaux
   }
 
   parar() {
@@ -109,7 +109,7 @@ class Miniaturas {
     if (p && p.pid) { try { p.kill(); } catch {} spawn('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true }).on('error', () => {}); }
   }
 
-  /** Pasta aberta agora: os arquivos dela passam na frente. */
+  /** Dossier ouvert maintenant : ses fichiers passent en premier. */
   priorizar(arquivos) {
     if (!this.ativo) return;
     const novos = arquivos.filter((n) => n.type === 'file' && EXT.test(n.path) && !this.feitos.has(chave(n))).map((n) => n.path);
@@ -129,7 +129,7 @@ class Miniaturas {
     for (const p of this.prioridade) { const n = porPath.get(p); if (n) { lote.push(n); porPath.delete(p); } if (lote.length >= LOTE) break; }
     this.prioridade = this.prioridade.filter((p) => porPath.has(p));
     if (lote.length < LOTE) {
-      const resto = [...porPath.values()].sort((a, b) => (b.mtime || 0) - (a.mtime || 0)); // mais recentes primeiro
+      const resto = [...porPath.values()].sort((a, b) => (b.mtime || 0) - (a.mtime || 0)); // les plus récents d’abord
       lote.push(...resto.slice(0, LOTE - lote.length));
     }
     return lote;
@@ -147,7 +147,7 @@ class Miniaturas {
     try {
       await fsp.writeFile(script, SCRIPT, 'ascii');
       await fsp.writeFile(lista, lote.map((n) => `${L}:` + n.path.replace(/\//g, '\\')).join('\r\n'), 'utf8');
-    } catch (e) { this.log('Miniaturas: não consegui preparar:', e.message); return; }
+    } catch (e) { this.log('Miniatures : impossible de préparer :', e.message); return; }
 
     const proc = spawn(this.ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Lista', lista], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
     this.proc = proc;
@@ -170,10 +170,10 @@ class Miniaturas {
       if (Date.now() - ultimo <= SEM_RESPOSTA) return;
       clearInterval(vigia);
       const i = Math.max(atual, 0);
-      this.log('Miniaturas: arquivo demorou demais, pulando:', (lote[i] && lote[i].path) || '?');
+      this.log('Miniatures : fichier trop lent, ignoré :', (lote[i] && lote[i].path) || '?');
       marcar(i);
       this._matar();
-      // um processo preso numa leitura da unidade pode demorar a sair: segue a vida depois de 30 s
+      // un processus bloqué dans une lecture de l’unité peut mettre du temps à quitter : continue après 30 s
       setTimeout(() => acordar && acordar(), 30000);
     }, 10000);
     proc.on('error', () => {});
