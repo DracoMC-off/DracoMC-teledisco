@@ -80,7 +80,7 @@ Invoke-GitHub "PUT" "$repoApi/topics" @{ names = @("telegram","windows","cloud-s
 # copies avec nom fixe pour la Release
 $tmp = Join-Path $env:TEMP "teledisco-release"
 New-Item -ItemType Directory -Force $tmp | Out-Null
-$a1 = Join-Path $tmp "DracoMC-TeleDisco-Instalador.exe"; $a2 = Join-Path $tmp "DracoMC-TeleDisco-Portatil.exe"
+$a1 = Join-Path $tmp "DracoMC-TeleDisco-Installer.exe"; $a2 = Join-Path $tmp "DracoMC-TeleDisco-Portable.exe"
 Copy-Item $inst $a1 -Force
 Copy-Item $port $a2 -Force
 
@@ -94,7 +94,7 @@ Transformez Telegram en **disque dur illimité** sous Windows : une lettre d’u
 
 **Téléchargements :**
 - **DracoMC-TeleDisco-Installer.exe :** installe avec un raccourci, démarre avec Windows et installe aussi WinFsp.
-- **DracoMC-TeleDisco-.exe :** fonctionne sans installation ; stocke les données dans le dossier TeleDisco-dados à côté du .exe.
+- **DracoMC-TeleDisco-Portable.exe :** fonctionne sans installation ; stocke les données dans le dossier TeleDisco-dados à côté du .exe.
 
 Windows 10 et 11 (64 bits). Connexion par **code QR** ou téléphone, avec connexion enregistrée.
 
@@ -133,13 +133,8 @@ foreach ($asset in @($rel.assets)) {
 $upBase = "https://uploads.github.com/repos/$login/$Repo/releases/$($rel.id)/assets"
 foreach ($f in @(@{ Chemin = $a1; Nom = "DracoMC-TeleDisco-Instalador.exe" }, @{ Chemin = $a2; Nom = "DracoMC-TeleDisco-Portatil.exe" })) {
     "Envoi de $($f.Nom) ($([math]::Round((Get-Item $f.Chemin).Length / 1MB)) Mo)..."
-    try {
-        $up = Invoke-RestMethod -Method Post -Uri "${upBase}?name=$($f.Nom)" -Headers $ghHeaders -ContentType "application/octet-stream" -InFile $f.Chemin -UseBasicParsing -TimeoutSec 1800
-        "  OK : $($up.name) ($([math]::Round($up.size / 1MB)) Mo)"
-    } catch {
-        "ARRÊT : échec de l’envoi de $($f.Nom) : $($_.Exception.Message)"
-        exit 1
-    }
+    $up = Invoke-RestMethod -Method Post -Uri "$upBase?name=$($f.Nom)" -Headers $ghHeaders -ContentType "application/octet-stream" -InFile $f.Chemin -UseBasicParsing -TimeoutSec 1800
+    "  OK : $($up.name) ($([math]::Round($up.size / 1MB)) Mo)"
 }
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 
